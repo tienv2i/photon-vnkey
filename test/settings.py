@@ -15,18 +15,20 @@ def write(values):
     api.SetConfig(URI,pack(values))
 
 assert read()["TypingMode"] == "0"
-for mode in (1, 2, 0):
+for mode in (1, 2, 3, 0):
     write({"TypingMode": mode})
     api.ReloadAddonConfig("photon-vnkey")
     assert read()["TypingMode"] == str(mode)
 assert set(read()) == {*DEFAULTS, "Shortcuts", "Applications"}
 shortcuts = {"0": {"Key": "ko", "Value": "không"}}
 apps = {"0": {"Key": "editor", "Value": "Preedit"}}
-write({**DEFAULTS, "VNI": True, "Shortcuts": shortcuts, "Applications": apps})
+write({**DEFAULTS, "VNI": True, "AutoRestore": False, "CtrlBackspace": False, "CommitOnReset": False, "Shortcuts": shortcuts, "Applications": apps})
 api.ReloadAddonConfig("photon-vnkey")
 result = read()
-assert result["VNI"] == "True" and rows(result["Shortcuts"]) == [("ko", "không")]
-assert rows(result["Applications"]) == [("editor","Preedit")]
+assert result["VNI"] == "True" and result["AutoRestore"] == "False"
+assert result["CtrlBackspace"] == "False" and result["CommitOnReset"] == "False"
+assert rows(result["Shortcuts"]) == [("ko", "không")]
+assert rows(result["Applications"]) == [("editor", "Preedit")]
 write({**DEFAULTS, "Shortcuts": {}, "Applications": {}})
 assert not rows(read()["Shortcuts"]) and not rows(read()["Applications"])
 print("Settings round-trip passed")

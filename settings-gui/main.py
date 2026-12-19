@@ -9,10 +9,11 @@ gi.require_version("Adw", "1")
 from gi.repository import Adw, Gtk
 
 URI = "fcitx://config/addon/photon-vnkey"
-MODES = ["Backspace", "SurroundingText", "Preedit"]
-MODE_KEYS = ("Backspace", "Direct", "Preedit")
+MODES = ["Tự động", "SurroundingText", "Backspace", "Preedit"]
+MODE_KEYS = ("Auto", "Direct", "Backspace", "Preedit")
 DEFAULTS = dict(VNI=False, TypingMode=0, FreeMarking=True, ModernStyle=True,
                 BackspaceRemovesTone=False, WMode=1, Brackets=False, RestoreRaw=True,
+                AutoRestore=True, CtrlBackspace=True, CommitOnReset=True,
                 MacrosEnabled=False, CaseSensitive=True)
 
 
@@ -74,6 +75,9 @@ class Window(Adw.ApplicationWindow):
         self.option(advanced, "ModernStyle", "Dấu kiểu mới")
         self.option(advanced, "BackspaceRemovesTone", "Backspace xóa dấu trước")
         self.option(advanced, "RestoreRaw", "Esc khôi phục phím gốc")
+        self.option(advanced, "AutoRestore", "Tự khôi phục từ tiếng Anh")
+        self.option(advanced, "CtrlBackspace", "Ctrl+Backspace xóa từ đang soạn")
+        self.option(advanced, "CommitOnReset", "Giữ chữ Preedit khi bấm chuột")
         self.option(advanced, "WMode", "W → ư", ["Tắt", "Trừ đầu từ", "Luôn bật"])
         self.option(advanced, "Brackets", "[ ] → ơ ư")
         self.controls["VNI"].connect("notify::selected", self.toggle_telex)

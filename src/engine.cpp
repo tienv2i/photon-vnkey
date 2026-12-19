@@ -24,28 +24,34 @@ FCITX_CONFIGURATION(Pair,
     Option<std::string> value{this, "Value", "Value", ""};);
 FCITX_CONFIGURATION(Settings,
     Option<bool> vni{this, "VNI", "VNI", false};
-    Option<int, IntConstrain> mode{this, "TypingMode", "Chế độ", 0, IntConstrain(0,2)};
+    Option<int, IntConstrain> mode{this, "TypingMode", "Chế độ", 0, IntConstrain(0, 3)};
     Option<bool> freeTone{this, "FreeMarking", "Bỏ dấu tự do", true};
     Option<bool> modern{this, "ModernStyle", "Dấu kiểu mới", true};
     Option<bool> toneFirst{this, "BackspaceRemovesTone", "Xóa dấu trước", false};
-    Option<int, IntConstrain> w{this, "WMode", "W → ư", 1, IntConstrain(0,2)};
+    Option<int, IntConstrain> w{this, "WMode", "W → ư", 1, IntConstrain(0, 2)};
     Option<bool> brackets{this, "Brackets", "[ ] → ơ ư", false};
     Option<bool> restore{this, "RestoreRaw", "Esc khôi phục phím gốc", true};
+    Option<bool> autoRestore{this, "AutoRestore", "Tự khôi phục từ tiếng Anh", true};
+    Option<bool> ctrlBackspace{this, "CtrlBackspace", "Ctrl+Backspace xóa từ đang soạn", true};
+    Option<bool> commitOnReset{this, "CommitOnReset", "Giữ chữ Preedit khi bấm chuột", true};
     Option<bool> macros{this, "MacrosEnabled", "Gõ tắt", false};
     Option<bool> exact{this, "CaseSensitive", "Phân biệt hoa thường", true};
     Option<std::vector<Pair>> table{this, "Shortcuts", "Bảng gõ tắt", {}};
     Option<std::vector<Pair>> apps{this, "Applications", "Ứng dụng", {}};);
 
-enum class Mode { Backspace, Surrounding, Preedit, Terminal };
+enum class Mode { Auto, Surrounding, Backspace, Preedit, Terminal };
 
 struct Word : InputContextProperty {
     std::string keys, text;
-    Mode        mode          = Mode::Backspace;
+    Mode        mode          = Mode::Auto;
     bool        inlineText    = false;
+    bool        rawMode       = false;
+    bool        ctrlLPending  = false;
     size_t      commandLength = 0;
     void        clear() {
         keys.clear();
         text.clear();
+        rawMode       = false;
         commandLength = 0;
     }
 };
@@ -83,6 +89,39 @@ bool matches(InputContext *ic, const std::string &old) {
     return end >= old.size() && line.compare(end - old.size(), old.size(), old) == 0;
 }
 
+bool deletePreviousWord(InputContext *ic) {
+    const auto &s = ic->surroundingText();
+    if (!ic->capabilityFlags().test(CapabilityFlag::SurroundingText) || !s.isValid() || s.cursor() != s.anchor() || s.cursor() == 0)
+        return false;
+    const auto &line = s.text();
+    const char *base = line.c_str();
+    const char *end = g_utf8_offset_to_pointer(base, s.cursor());
+    const char *pos = end;
+    while (pos > base) {
+        const char *prev = g_utf8_prev_char(pos);
+        if (!g_unichar_isspace(g_utf8_get_char(prev)))
+            break;
+        pos = prev;
+    }
+    if (pos > base) {
+        const char *prev = g_utf8_prev_char(pos);
+        const bool isWord = g_unichar_isalnum(g_utf8_get_char(prev)) || *prev == '_';
+        pos = prev;
+        while (pos > base) {
+            prev = g_utf8_prev_char(pos);
+            const gunichar c = g_utf8_get_char(prev);
+            if (g_unichar_isspace(c) || (g_unichar_isalnum(c) || c == '_') != isWord)
+                break;
+            pos = prev;
+        }
+    }
+    const auto erase = g_utf8_strlen(pos, end - pos);
+    if (erase <= 0)
+        return false;
+    ic->deleteSurroundingText(-erase, erase);
+    return true;
+}
+
 void replaceText(InputContext *ic, Word &word, const std::string &next) {
     if (!word.inlineText) {
         size_t common = 0;
@@ -97,14 +136,16 @@ void replaceText(InputContext *ic, Word &word, const std::string &next) {
                 ic->forwardKey(backspace, false);
                 ic->forwardKey(backspace, true);
             }
+            if (common < next.size()) ic->commitString(next.substr(common));
         } else if (word.mode == Mode::Terminal) {
-            // VTE sends DEL to the PTY for each physical Backspace.
-            for (glong i = 0; i < erase; ++i)
-                ic->commitString("\x7f");
-        } else if (erase) {
-            ic->deleteSurroundingText(-erase, erase);
+            // VTE sends DEL to the PTY for each physical Backspace; send DEL + suffix in one commit.
+            std::string chunk(erase, '\x7f');
+            if (common < next.size()) chunk.append(next, common);
+            if (!chunk.empty()) ic->commitString(chunk);
+        } else {
+            if (erase) ic->deleteSurroundingText(-erase, erase);
+            if (common < next.size()) ic->commitString(next.substr(common));
         }
-        if (common < next.size()) ic->commitString(next.substr(common));
     }
     word.text = next;
     if (word.inlineText) show(ic, word);
@@ -131,10 +172,11 @@ class Photon final : public InputMethodEngineV2 {
         refresh();
     }
 
-    unsigned flags() const {
+    unsigned flags(bool raw = false) const {
         return (*settings.vni ? 1 : 0) | (*settings.freeTone ? 0 : 2) | (*settings.modern ? 0 : 4)
             | (*settings.w == 1 ? 8 : *settings.w == 2 ? 16 : 0) | (*settings.brackets ? 32 : 0)
-            | (*settings.toneFirst ? 64 : 0);
+            | (*settings.toneFirst ? 64 : 0) | (*settings.autoRestore ? 128 : 0)
+            | (raw ? 256 : 0);
     }
 
     void begin(InputContext* ic, Word& word) const {
@@ -142,7 +184,9 @@ class Photon final : public InputMethodEngineV2 {
         for (const auto& rule : *settings.apps) {
             if (*rule.key != ic->program())
                 continue;
-            if (*rule.value == "Preedit")
+            if (*rule.value == "Auto")
+                word.mode = Mode::Auto;
+            else if (*rule.value == "Preedit")
                 word.mode = Mode::Preedit;
             else if (*rule.value == "Backspace")
                 word.mode = Mode::Backspace;
@@ -160,12 +204,25 @@ class Photon final : public InputMethodEngineV2 {
             ((gtk4 && (program == "ptyxis" || program == "kgx" || program == "gtk4-im:ptyxis" || program == "gtk4-im:kgx")) ||
              (frontend == "ibus" && (program == "org.gnome.Ptyxis.desktop" || program == "org.gnome.Console.desktop" || program == "org.gnome.Terminal.desktop")));
         const bool noKeys = gtk4 || frontend == "xim" || (frontend == "fcitx4" && !(caps & CapabilityFlags{CapabilityFlag::FormattedPreedit, CapabilityFlag::SurroundingText}));
-        if (word.mode == Mode::Backspace) {
-            // DEL commits fail to erase text in KGX through GNOME Shell.
-            const bool shellConsole = frontend == "ibus" && program == "org.gnome.Console.desktop";
+        // DEL commits fail to erase text in KGX through GNOME Shell.
+        const bool shellConsole = frontend == "ibus" && program == "org.gnome.Console.desktop";
+        const bool terminalDel  = vte || (caps.test(CapabilityFlag::Terminal) && !hasText && program != "Alacritty" && program != "alacritty");
+        if (word.mode == Mode::Auto) {
+            // GNOME Shell's ibus bridge has async/broken deleteSurroundingText in Chromium contenteditable.
+            if (hasText && frontend != "ibus")
+                word.mode = Mode::Surrounding;
+            else if (program.starts_with("SDL") || (shellConsole && caps.test(CapabilityFlag::Preedit)))
+                word.mode = Mode::Preedit;
+            else if (terminalDel)
+                word.mode = Mode::Terminal;
+            else if (noKeys)
+                word.mode = Mode::Preedit;
+            else
+                word.mode = Mode::Backspace;
+        } else if (word.mode == Mode::Backspace) {
             if (program.starts_with("SDL") || (shellConsole && !hasText && caps.test(CapabilityFlag::Preedit)))
                 word.mode = Mode::Surrounding;
-            else if (vte || (caps.test(CapabilityFlag::Terminal) && !hasText && program != "Alacritty" && program != "alacritty"))
+            else if (terminalDel)
                 word.mode = Mode::Terminal;
             else if (noKeys)
                 word.mode = Mode::Surrounding;
@@ -213,7 +270,7 @@ public:
         readAsIni(raw, file);
         if (!raw.valueByPath("TypingMode")) {
             const auto *legacy = raw.valueByPath("Preedit");
-            if (legacy && *legacy == "True") raw.setValueByPath("TypingMode", "2");
+            if (legacy && *legacy == "True") raw.setValueByPath("TypingMode", "3");
         }
         settings.load(raw);
         refresh();
@@ -231,42 +288,93 @@ public:
     }
     void reset(const InputMethodEntry &, InputContextEvent &event) override {
         auto *ic = event.inputContext();
-        finish(ic, *ic->propertyFor(&words), false);
+        auto &word = *ic->propertyFor(&words);
+        word.ctrlLPending = false;
+        // VTE terminals emit reset on PTY cursor redraws (fish, TUI apps); keep direct terminal words intact.
+        if (!word.inlineText && word.mode == Mode::Terminal)
+            return;
+        const bool commit = *settings.commitOnReset && !ic->capabilityFlags().test(CapabilityFlag::ClientUnfocusCommit);
+        finish(ic, word, commit);
     }
     void deactivate(const InputMethodEntry &, InputContextEvent &event) override {
         auto *ic = event.inputContext();
-        finish(ic, *ic->propertyFor(&words), event.type() != EventType::InputContextFocusOut);
+        auto &word = *ic->propertyFor(&words);
+        word.ctrlLPending = false;
+        finish(ic, word, event.type() != EventType::InputContextFocusOut);
     }
     std::string subModeIconImpl(const InputMethodEntry &, InputContext &) override { return PV_ICON; }
     void keyEvent(const InputMethodEntry &, KeyEvent &event) override {
-        if (event.isRelease()) return;
         auto*      ic   = event.inputContext();
         auto&      word = *ic->propertyFor(&words);
         const auto key  = event.key();
         const auto sym  = key.sym();
+        if (event.isRelease()) {
+            if (sym == FcitxKey_Control_L && word.ctrlLPending) {
+                word.ctrlLPending = false;
+                finish(ic, word);
+            }
+            return;
+        }
         if (ic->capabilityFlags() & CapabilityFlag::PasswordOrSensitive) {
+            word.ctrlLPending = false;
             finish(ic, word, false);
             return;
         }
         if (sym == FcitxKey_Control_L) {
-            finish(ic, word);
+            word.ctrlLPending = true;
             return;
         }
+        word.ctrlLPending = false;
         if (key.isModifier())
             return;
-        if (key.states() & KeyStates{KeyState::Ctrl, KeyState::Alt, KeyState::Super, KeyState::Mod5}) {
+        const auto mods = key.states() & KeyStates{KeyState::Ctrl, KeyState::Alt, KeyState::Super, KeyState::Mod5};
+        if (*settings.ctrlBackspace && sym == FcitxKey_BackSpace && mods == KeyState::Ctrl) {
+            if (!word.text.empty()) {
+                if (word.inlineText) {
+                    word.clear();
+                    show(ic, word);
+                    event.filterAndAccept();
+                    return;
+                }
+                if (word.mode == Mode::Terminal || (word.mode == Mode::Surrounding && matches(ic, word.text))) {
+                    replaceText(ic, word, "");
+                    word.clear();
+                    event.filterAndAccept();
+                    return;
+                }
+                word.clear();
+                return;
+            }
+            if (ic->frontend() != std::string_view("ibus") && deletePreviousWord(ic)) {
+                event.filterAndAccept();
+                return;
+            }
+            const auto             caps         = ic->capabilityFlags();
+            const std::string_view frontend     = ic->frontend();
+            const auto&            program      = ic->program();
+            const bool             shellConsole = frontend == "ibus" && program == "org.gnome.Console.desktop";
+            if (!shellConsole && (word.mode == Mode::Terminal || caps.test(CapabilityFlag::Terminal))) {
+                ic->commitString("\x17");
+                event.filterAndAccept();
+                return;
+            }
+            return;
+        }
+        if (mods) {
             finish(ic, word);
             return;
         }
         if (!word.inlineText && !word.text.empty()) {
             const bool hasText = ic->capabilityFlags().test(CapabilityFlag::SurroundingText) && ic->surroundingText().isValid();
-            if ((word.mode == Mode::Surrounding || hasText) && !matches(ic, word.text))
+            if ((word.mode == Mode::Surrounding || (hasText && ic->frontend() != std::string_view("ibus"))) && !matches(ic, word.text))
                 word.clear();
         }
         if (sym == FcitxKey_Escape && *settings.restore && !word.keys.empty()) {
-            if (word.keys.find('\b') == std::string::npos)
-                replaceText(ic, word, word.keys);
-            finish(ic, word);
+            word.rawMode = !word.rawMode;
+            std::array<char, maxKeys * 4> buf{};
+            const auto length = pv_compose(word.keys.data(), word.keys.size(), flags(word.rawMode), buf.data(), buf.size());
+            replaceText(ic, word, std::string(buf.data(), length));
+            if (word.text.empty()) word.clear();
             event.filterAndAccept();
             return;
         }
@@ -301,7 +409,7 @@ public:
         if (word.keys.empty()) begin(ic, word);
         word.keys.push_back(static_cast<char>(ch));
         std::array<char, maxKeys * 4> buf{};
-        const auto length = pv_compose(word.keys.data(), word.keys.size(), flags(), buf.data(), buf.size());
+        const auto length = pv_compose(word.keys.data(), word.keys.size(), flags(word.rawMode), buf.data(), buf.size());
         replaceText(ic, word, std::string(buf.data(), length));
         if (word.text.empty()) word.clear();
         event.filterAndAccept();
