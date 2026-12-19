@@ -40,7 +40,12 @@ struct Word : InputContextProperty {
     std::string keys, text;
     bool preedit = false;
     bool inlineText = false;
-    void clear() { keys.clear(); text.clear(); }
+    size_t      commandLength = 0;
+    void        clear() {
+        keys.clear();
+        text.clear();
+        commandLength = 0;
+    }
 };
 
 void show(InputContext *ic, const Word &word) {
@@ -213,6 +218,24 @@ public:
             return;
         }
         auto ch = Key::keySymToUnicode(sym);
+        // A terminal must see the command before Return, including for live completion.
+        if (word.commandLength) {
+            if (sym == FcitxKey_BackSpace) {
+                --word.commandLength;
+                return;
+            }
+            if (ch < 128 && (g_ascii_isalnum(ch) || ch == '-' || ch == '_' || ch == ':' || ch == '.')) {
+                ++word.commandLength;
+                return;
+            }
+            word.commandLength = 0;
+        }
+        if (ch == '/' && word.keys.empty()) {
+            begin(ic, word);
+            if (word.inlineText)
+                word.commandLength = 1;
+            return;
+        }
         if (sym == FcitxKey_BackSpace && !word.keys.empty()) ch = '\b';
         else if (!(ch < 128 && (g_ascii_isalpha(ch) || (*settings.vni && g_ascii_isdigit(ch))
                   || (!*settings.vni && *settings.brackets && (ch == '[' || ch == ']' || ch == '{' || ch == '}'))))) {
