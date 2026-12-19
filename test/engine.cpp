@@ -21,14 +21,18 @@ void check(bool ok, const std::string& message) {
 struct Field final : InputContext {
     std::string line;
     int presses = 0, releases = 0, deletions = 0;
-    explicit Field(Instance &instance) : InputContext(instance.inputContextManager(), "editor") {
+    const char* frontendName;
+    explicit Field(Instance& instance, const char* program = "editor", const char* frontend = "test") :
+        InputContext(instance.inputContextManager(), program), frontendName(frontend) {
         created();
         setCapabilityFlags(CapabilityFlags{CapabilityFlag::Preedit, CapabilityFlag::SurroundingText});
         focusIn();
         sync();
     }
     ~Field() override {destroy();}
-    const char *frontend() const override {return "test";}
+    const char* frontend() const override {
+        return frontendName;
+    }
     void sync() {
         auto len = g_utf8_strlen(line.c_str(), -1);
         surroundingText().setText(line,len,len);
@@ -120,6 +124,27 @@ int main() {
                                "ă"),
           "terminal receives DEL before replacement");
     check(!key(FcitxKey_Return), "terminal handles Return after immediate typing");
+    auto typeInTerminal = [&](Field& console, const std::string& keys) {
+        console.setCapabilityFlags(CapabilityFlags{CapabilityFlag::Preedit, CapabilityFlag::FormattedPreedit});
+        for (char c : keys) {
+            KeyEvent event(&console, Key(static_cast<KeySym>(c)), false);
+            engine->keyEvent(entry, event);
+            check(event.accepted(), "terminal accepts Telex keys");
+        }
+    };
+    for (const auto* program : {"ptyxis", "kgx"}) {
+        Field terminal(instance, program, "dbus");
+        typeInTerminal(terminal, "aw");
+        check(terminal.line == "a\x7fă" && terminal.inputPanel().clientPreedit().empty(), "GTK Fcitx keeps direct typing");
+    }
+    {
+        Field console(instance, "org.gnome.Console.desktop", "ibus");
+        typeInTerminal(console, "tieengs");
+        check(console.line.empty() && console.inputPanel().clientPreedit().toString() == "tiếng", "KGX composes without sending DEL to the shell");
+        KeyEvent space(&console, Key(FcitxKey_space), false);
+        engine->keyEvent(entry, space);
+        check(!space.accepted() && console.line == "tiếng" && console.presses == 0, "KGX commits once before space");
+    }
     RawConfig mode;
     mode.setValueByPath("TypingMode", "1");
     engine->setConfig(mode);

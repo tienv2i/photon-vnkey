@@ -161,7 +161,9 @@ class Photon final : public InputMethodEngineV2 {
              (frontend == "ibus" && (program == "org.gnome.Ptyxis.desktop" || program == "org.gnome.Console.desktop" || program == "org.gnome.Terminal.desktop")));
         const bool noKeys = gtk4 || frontend == "xim" || (frontend == "fcitx4" && !(caps & CapabilityFlags{CapabilityFlag::FormattedPreedit, CapabilityFlag::SurroundingText}));
         if (word.mode == Mode::Backspace) {
-            if (program.starts_with("SDL"))
+            // DEL commits fail to erase text in KGX through GNOME Shell.
+            const bool shellConsole = frontend == "ibus" && program == "org.gnome.Console.desktop";
+            if (program.starts_with("SDL") || (shellConsole && !hasText && caps.test(CapabilityFlag::Preedit)))
                 word.mode = Mode::Surrounding;
             else if (vte || (caps.test(CapabilityFlag::Terminal) && !hasText && program != "Alacritty" && program != "alacritty"))
                 word.mode = Mode::Terminal;

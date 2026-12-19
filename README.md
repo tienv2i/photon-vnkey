@@ -56,6 +56,24 @@ Hoặc tải trực tiếp gói cài đặt tại [trang phát hành v1.1.0-beta
 
 Cấu hình cá nhân nằm ở `~/.config/fcitx5/conf/photon-vnkey.conf`.
 
+### Gõ trực tiếp trong GNOME Console (KGX) trên Arch Linux
+
+Nếu dùng GNOME Wayland và chế độ **Backspace** bị lặp chữ (gõ `tieengs` ra `tieêngếng`) hoặc chuyển sang soạn tạm, bạn có thể cho GTK kết nối trực tiếp với Fcitx5. Cách này dùng được cả với bản Photon VNKey cũ và áp dụng cho các app GTK của tài khoản hiện tại.
+
+Kiểm tra máy đã cài gói `fcitx5-gtk`. Tạo thư mục bằng `mkdir -p ~/.config/environment.d`, rồi thêm hoặc sửa dòng sau trong `~/.config/environment.d/90-fcitx5.conf`:
+
+```ini
+GTK_IM_MODULE=fcitx
+```
+
+Để áp dụng ngay mà không cần đăng xuất, chạy:
+
+```bash
+dbus-update-activation-environment --systemd GTK_IM_MODULE=fcitx
+```
+
+Đóng tất cả cửa sổ KGX rồi mở lại từ menu ứng dụng. Chọn Telex và Backspace, gõ `tieengs vieetj` rồi nhấn Space. Kết quả đúng là `tiếng việt`.
+
 ## Biên dịch từ mã nguồn
 
 Cần Fcitx5 5.1+, Rust 1.88+, trình biên dịch C++20, CMake 3.20+, GLib 2 và GTK4 + Libadwaita 1.4+.
