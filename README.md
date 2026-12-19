@@ -6,7 +6,7 @@
 
 Bộ gõ tiếng Việt Unicode cho **Fcitx5** trên Linux. Chọn Telex hoặc VNI, gõ theo quy tắc của bạn. Photon không tự sửa chính tả, đoán dấu, học từ hay mở rộng chữ viết tắt có sẵn.
 
-[**Tải 1.1.0-beta**](https://github.com/tienv2i/photon-vnkey/releases/tag/v1.1.0-beta) · [Thay đổi](CHANGELOG.md) · [Báo lỗi](https://github.com/tienv2i/photon-vnkey/issues)
+[**Tải 1.2.0**](https://github.com/tienv2i/photon-vnkey/releases/tag/v1.2.0) · [Thay đổi](CHANGELOG.md) · [Báo lỗi](https://github.com/tienv2i/photon-vnkey/issues)
 
 ## Sử dụng
 
@@ -39,7 +39,7 @@ Chạy bằng tài khoản desktop (không chạy trực tiếp bằng `sudo`). 
 curl -fsSL https://raw.githubusercontent.com/tienv2i/photon-vnkey/main/install.sh | bash
 ```
 
-Hoặc tải trực tiếp gói cài đặt tại [trang phát hành v1.1.0-beta](https://github.com/tienv2i/photon-vnkey/releases/tag/v1.1.0-beta):
+Hoặc tải trực tiếp gói cài đặt tại [trang phát hành v1.2.0](https://github.com/tienv2i/photon-vnkey/releases/tag/v1.2.0):
 
 - **Fedora / RHEL / openSUSE (`.rpm`):**
   ```bash
@@ -97,7 +97,7 @@ Cần Fcitx5 5.1+, Rust 1.88+, trình biên dịch C++20, CMake 3.20+, GLib 2 v�
   *(Trên Ubuntu 24.04/Debian 12, cài Rust 1.88+ qua [rustup](https://rustup.rs/).)*
 
 ```bash
-git clone --branch v1.1.0-beta --depth 1 https://github.com/tienv2i/photon-vnkey.git
+git clone --branch v1.2.0 --depth 1 https://github.com/tienv2i/photon-vnkey.git
 cd photon-vnkey
 ./install.sh --source
 ```
