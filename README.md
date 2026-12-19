@@ -22,8 +22,10 @@ Bấm biểu tượng **pv** để đổi kiểu gõ, bật gõ tắt hoặc m�
 
 <img src="docs/settings.png" width="420" alt="Cửa sổ Photon VNKey với kiểu gõ Telex, chế độ Trực tiếp và tùy chọn gõ tắt">
 
-- **Trực tiếp** cập nhật chữ trong ứng dụng khi ô nhập cho phép đọc và thay thế văn bản quanh con trỏ. Khi ứng dụng thiếu khả năng này, Photon soạn tạm từ đang gõ (Preedit) và gửi khi kết thúc từ. Đây là hành vi dự kiến trong Codex chạy trên Ptyxis.
-- **Gạch chân** hiển thị từ đang soạn trước khi gửi. Vào **Theo ứng dụng** để đặt chế độ riêng theo tên chương trình Fcitx5 nhận được.
+- **Backspace** (mặc định) gửi chữ ngay, xóa phần cần thay rồi gõ lại phần đó. Trên Ptyxis, Photon dùng mã xóa của terminal. Nếu ứng dụng không nhận phím gửi lại, Photon dùng văn bản quanh con trỏ hoặc soạn tạm.
+- **SurroundingText** thay chữ bằng cách cập nhật văn bản quanh con trỏ. Nếu ô nhập không cung cấp văn bản, Photon chuyển sang soạn tạm.
+- **Preedit** gạch chân từ đang soạn và gửi khi kết thúc từ.
+- **Theo ứng dụng** cho phép chọn một trong ba chế độ riêng cho từng chương trình. Tên lệnh như `/status` trong terminal được gửi trực tiếp trước Enter.
 - **Quy tắc gõ** cho phép thay đổi vị trí đặt dấu, cách xử lý W, ngoặc vuông, Backspace và Esc.
 - **Bảng gõ tắt** cho phép tự đặt từ viết tắt, ví dụ `ko` → `không`. Bấm **+**, quay lại, bật **Gõ tắt** rồi bấm **Lưu**.
 

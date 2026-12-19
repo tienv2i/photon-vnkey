@@ -12,11 +12,15 @@
 #include <memory>
 
 using namespace fcitx;
-void check(bool ok, const std::string &message) {
-    if (!ok) { std::cerr << "FAIL " << message << '\n'; std::exit(1); }
+void check(bool ok, const std::string& message) {
+    if (!ok) {
+        std::cerr << "FAIL " << message << '\n';
+        std::exit(1);
+    }
 }
 struct Field final : InputContext {
     std::string line;
+    int presses = 0, releases = 0, deletions = 0;
     explicit Field(Instance &instance) : InputContext(instance.inputContextManager(), "editor") {
         created();
         setCapabilityFlags(CapabilityFlags{CapabilityFlag::Preedit, CapabilityFlag::SurroundingText});
@@ -31,12 +35,22 @@ struct Field final : InputContext {
     }
     void commitStringImpl(const std::string &text) override {line += text;}
     void deleteSurroundingTextImpl(int offset,unsigned size) override {
+        ++deletions;
         check(offset == -int(size), "delete before cursor");
         auto count = g_utf8_strlen(line.c_str(),-1);
         check(count >= size, "delete within word");
         line.resize(g_utf8_offset_to_pointer(line.c_str(), count-size) - line.c_str());
     }
-    void forwardKeyImpl(const ForwardKeyEvent &) override {}
+    void forwardKeyImpl(const ForwardKeyEvent& event) override {
+        check(event.key().sym() == FcitxKey_BackSpace, "only Backspace is forwarded");
+        if (event.isRelease()) {
+            ++releases;
+            return;
+        }
+        ++presses;
+        check(!line.empty(), "no removal before field start");
+        line.resize(g_utf8_find_prev_char(line.c_str(), line.c_str() + line.size()) - line.c_str());
+    }
     void updatePreeditImpl() override {}
 };
 
@@ -75,14 +89,37 @@ int main() {
     };
     type("tieengs vieetj ko dc coongty toi di hoc :) ");
     check(field.line=="tiếng việt ko dc côngty toi di hoc :) ",field.line);
+    check(field.presses > 0 && field.presses == field.releases && field.deletions == 0, "Backspace is the default even with surrounding text");
     type("aw");
-    check(key(FcitxKey_Escape) && field.line.ends_with("aw"),"raw");
+    check(key(FcitxKey_Escape) && field.line.ends_with("aw"), "raw");
     type(" aa");
-    check(key(FcitxKey_BackSpace) && field.line.ends_with(" "),"backspace");
+    check(key(FcitxKey_BackSpace) && field.line.ends_with(" "), "backspace");
     menu[0]->activate(&field);
     type("Vie65t ");
-    check(field.line.ends_with("Việt "),"VNI menu");
+    check(field.line.ends_with("Việt "), "VNI menu");
     menu[0]->activate(&field);
+    field.setCapabilityFlags(CapabilityFlags{CapabilityFlag::Preedit, CapabilityFlag::FormattedPreedit});
+    const int before = field.presses;
+    type("tieengs");
+    check(field.line.ends_with("tiếng") && field.inputPanel().clientPreedit().empty(), "direct typing without surrounding text");
+    check(field.presses == before + 4 && field.presses == field.releases, "replace only changed suffix");
+    type(" ");
+    type("/status");
+    check(field.line.ends_with(" /status") && !key(FcitxKey_Return), "raw command in Backspace mode");
+    field.setCapabilityFlags(CapabilityFlags{CapabilityFlag::Terminal, CapabilityFlag::Preedit});
+    type("aw");
+    check(field.line.ends_with("a\x7f"
+                               "ă"),
+          "terminal receives DEL before replacement");
+    check(!key(FcitxKey_Return), "terminal handles Return after immediate typing");
+    RawConfig mode;
+    mode.setValueByPath("TypingMode", "1");
+    engine->setConfig(mode);
+    field.setCapabilityFlags(CapabilityFlags{CapabilityFlag::Preedit, CapabilityFlag::SurroundingText});
+    type("aw ");
+    check(field.deletions == 1 && field.line.ends_with("ă "), "surrounding text mode");
+    mode.setValueByPath("TypingMode", "2");
+    engine->setConfig(mode);
     field.setCapabilityFlags(CapabilityFlag::Preedit);
     type("/abc");
     check(field.line.ends_with("/abc") && field.inputPanel().clientPreedit().empty(), "slash command must reach the terminal before Enter");
@@ -101,6 +138,7 @@ int main() {
     type(" ");
     field.setCapabilityFlags(CapabilityFlags{CapabilityFlag::Preedit, CapabilityFlag::SurroundingText});
     RawConfig config;
+    config.setValueByPath("TypingMode","0");
     config.setValueByPath("MacrosEnabled","True");
     config.setValueByPath("Shortcuts/0/Key","ko");
     config.setValueByPath("Shortcuts/0/Value","không");

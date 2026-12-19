@@ -14,6 +14,11 @@ def read():
 def write(values):
     api.SetConfig(URI,pack(values))
 
+assert read()["TypingMode"] == "0"
+for mode in (1, 2, 0):
+    write({"TypingMode": mode})
+    api.ReloadAddonConfig("photon-vnkey")
+    assert read()["TypingMode"] == str(mode)
 assert set(read()) == {*DEFAULTS, "Shortcuts", "Applications"}
 shortcuts = {"0": {"Key": "ko", "Value": "không"}}
 apps = {"0": {"Key": "editor", "Value": "Preedit"}}

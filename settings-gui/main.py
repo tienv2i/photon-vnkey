@@ -9,8 +9,9 @@ gi.require_version("Adw", "1")
 from gi.repository import Adw, Gtk
 
 URI = "fcitx://config/addon/photon-vnkey"
-MODES = ["Trực tiếp", "Gạch chân"]
-DEFAULTS = dict(VNI=False, Preedit=False, FreeMarking=True, ModernStyle=True,
+MODES = ["Backspace", "SurroundingText", "Preedit"]
+MODE_KEYS = ("Backspace", "Direct", "Preedit")
+DEFAULTS = dict(VNI=False, TypingMode=0, FreeMarking=True, ModernStyle=True,
                 BackspaceRemovesTone=False, WMode=1, Brackets=False, RestoreRaw=True,
                 MacrosEnabled=False, CaseSensitive=True)
 
@@ -66,7 +67,7 @@ class Window(Adw.ApplicationWindow):
         header.pack_end(save)
         basic = group(content)
         self.option(basic, "VNI", "Kiểu gõ", ["Telex", "VNI"])
-        self.option(basic, "Preedit", "Chế độ", MODES)
+        self.option(basic, "TypingMode", "Chế độ", MODES)
         advanced = Adw.ExpanderRow(title="Quy tắc gõ")
         basic.add(advanced)
         self.option(advanced, "FreeMarking", "Bỏ dấu tự do")
@@ -98,7 +99,7 @@ class Window(Adw.ApplicationWindow):
         previous = self.controls.get(key)
         self.controls[key] = row
         value = previous.get_active() if previous else self.initial.get(key, DEFAULTS[key])
-        self.set_value(row, int(value) if key == "WMode" else str(value) == "True")
+        self.set_value(row, int(value) if key in ("WMode", "TypingMode") else str(value) == "True")
         if isinstance(parent, Adw.ExpanderRow):
             parent.add_row(row)
         else:
@@ -143,7 +144,7 @@ class Window(Adw.ApplicationWindow):
                 listing.remove(widget)
             widgets.clear()
             for left, right in table:
-                label = right if macro else MODES[int(right == "Preedit")]
+                label = right if macro else MODES[MODE_KEYS.index(right) if right in MODE_KEYS else 0]
                 row = Adw.ActionRow(title=left, subtitle=label, use_markup=False)
                 remove = button("user-trash-symbolic", "Xóa", lambda _, item=(left, right): delete(item))
                 remove.add_css_class("flat")
@@ -157,7 +158,7 @@ class Window(Adw.ApplicationWindow):
 
         def add(_):
             left = name.get_text().strip()
-            right = value.get_text() if macro else ("Preedit" if value.get_selected() else "Direct")
+            right = value.get_text() if macro else MODE_KEYS[value.get_selected()]
             if not left or not right.strip():
                 self.toast("Nhập đủ hai trường")
                 return
@@ -180,7 +181,7 @@ class Window(Adw.ApplicationWindow):
         result = {"CaseSensitive": str(self.initial.get("CaseSensitive", True)) == "True"}
         for key, row in self.controls.items():
             if isinstance(row, Adw.ComboRow):
-                result[key] = row.get_selected() if key == "WMode" else bool(row.get_selected())
+                result[key] = row.get_selected() if key in ("WMode", "TypingMode") else bool(row.get_selected())
             else:
                 result[key] = row.get_active()
         for key, table in self.tables.items():
