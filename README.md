@@ -6,7 +6,7 @@
 
 Bộ gõ tiếng Việt Unicode cho **Fcitx5** trên Linux. Chọn Telex hoặc VNI, gõ theo quy tắc của bạn. Photon không tự sửa chính tả, đoán dấu, học từ hay mở rộng chữ viết tắt có sẵn.
 
-[**Tải 1.1.0-beta**](https://github.com/tienv2i/photon-vnkey/releases/tag/v1.1.0-beta) · [Thay đổi](CHANGELOG.md) · [Báo lỗi](https://github.com/tienv2i/photon-vnkey/issues)
+[**Tải 1.2.0**](https://github.com/tienv2i/photon-vnkey/releases/tag/v1.2.0) · [Thay đổi](CHANGELOG.md) · [Báo lỗi](https://github.com/tienv2i/photon-vnkey/issues)
 
 ## Sử dụng
 
@@ -39,7 +39,7 @@ Chạy bằng tài khoản desktop (không chạy trực tiếp bằng `sudo`). 
 curl -fsSL https://raw.githubusercontent.com/tienv2i/photon-vnkey/main/install.sh | bash
 ```
 
-Hoặc tải trực tiếp gói cài đặt tại [trang phát hành v1.1.0-beta](https://github.com/tienv2i/photon-vnkey/releases/tag/v1.1.0-beta):
+Hoặc tải trực tiếp gói cài đặt tại [trang phát hành v1.2.0](https://github.com/tienv2i/photon-vnkey/releases/tag/v1.2.0):
 
 - **Fedora / RHEL / openSUSE (`.rpm`):**
   ```bash
@@ -55,6 +55,24 @@ Hoặc tải trực tiếp gói cài đặt tại [trang phát hành v1.1.0-beta
   ```
 
 Cấu hình cá nhân nằm ở `~/.config/fcitx5/conf/photon-vnkey.conf`.
+
+### Gõ trực tiếp trong GNOME Console (KGX) trên Arch Linux
+
+Nếu dùng GNOME Wayland và chế độ **Backspace** bị lặp chữ (gõ `tieengs` ra `tieêngếng`) hoặc chuyển sang soạn tạm, bạn có thể cho GTK kết nối trực tiếp với Fcitx5. Cách này dùng được cả với bản Photon VNKey cũ và áp dụng cho các app GTK của tài khoản hiện tại.
+
+Kiểm tra máy đã cài gói `fcitx5-gtk`. Tạo thư mục bằng `mkdir -p ~/.config/environment.d`, rồi thêm hoặc sửa dòng sau trong `~/.config/environment.d/90-fcitx5.conf`:
+
+```ini
+GTK_IM_MODULE=fcitx
+```
+
+Để áp dụng ngay mà không cần đăng xuất, chạy:
+
+```bash
+dbus-update-activation-environment --systemd GTK_IM_MODULE=fcitx
+```
+
+Đóng tất cả cửa sổ KGX rồi mở lại từ menu ứng dụng. Chọn Telex và Backspace, gõ `tieengs vieetj` rồi nhấn Space. Kết quả đúng là `tiếng việt`.
 
 ## Biên dịch từ mã nguồn
 
@@ -79,7 +97,7 @@ Cần Fcitx5 5.1+, Rust 1.88+, trình biên dịch C++20, CMake 3.20+, GLib 2 v�
   *(Trên Ubuntu 24.04/Debian 12, cài Rust 1.88+ qua [rustup](https://rustup.rs/).)*
 
 ```bash
-git clone --branch v1.1.0-beta --depth 1 https://github.com/tienv2i/photon-vnkey.git
+git clone --branch v1.2.0 --depth 1 https://github.com/tienv2i/photon-vnkey.git
 cd photon-vnkey
 ./install.sh --source
 ```

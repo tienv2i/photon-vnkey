@@ -1,3 +1,10 @@
+## 1.2.0
+
+- Sửa lỗi gõ `tieengs` ra `tieêngếng` trong GNOME Console (KGX) trên Wayland. Photon dùng preedit khi terminal không nhận mã xóa qua GNOME Shell.
+- Để gõ trực tiếp trong KGX, xem [hướng dẫn đặt `GTK_IM_MODULE=fcitx`](https://github.com/tienv2i/photon-vnkey/blob/v1.2.0/README.md#gõ-trực-tiếp-trong-gnome-console-kgx-trên-arch-linux).
+
+---
+
 ## 1.1.0-beta
 
 Bản thử nghiệm hỗ trợ đa bản phân phối Linux với gói cài đặt sẵn cho Fedora/RHEL (`.rpm`), Arch Linux (`.pkg.tar.zst`) và Debian/Ubuntu (`.deb`).
