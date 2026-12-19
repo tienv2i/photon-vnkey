@@ -1,8 +1,8 @@
-%global pkgver 1.2.0
+%global pkgver 1.3.0
 %global debug_package %{nil}
 
 Name:           photon-vnkey
-Version:        1.2.0
+Version:        1.3.0
 Release:        1%{?dist}
 Summary:        Minimal Vietnamese Unicode input method for Fcitx5
 License:        GPL-3.0-or-later AND LGPL-2.1-or-later
@@ -57,6 +57,9 @@ DESTDIR=%{buildroot} cmake --install build
 %{_datadir}/icons/hicolor/scalable/status/fcitx-photon-vnkey-gnome.svg
 
 %changelog
+* Sun Dec 20 2026 Photon VNKey <tienv2i@users.noreply.github.com> - 1.3.0-1
+- Add Auto mode, English auto-restore, Ctrl+Backspace word deletion, and Preedit reset commit
+
 * Sat Dec 19 2026 Photon VNKey <tienv2i@users.noreply.github.com> - 1.2.0-1
 - Fix duplicate letters in GNOME Console on Wayland
 

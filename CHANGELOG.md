@@ -1,3 +1,11 @@
+## 1.3.0
+
+- Thêm chế độ gõ **Tự động** (`SurroundingText` → `Backspace`/`Terminal` → `Preedit`) bên cạnh 3 chế độ thủ công, tránh lỗi `|||` trên Brave/Chromium qua cầu `ibus` của GNOME Shell.
+- Thêm tùy chọn **Tự khôi phục từ tiếng Anh** (`AutoRestore`), **Ctrl+Backspace xóa từ** liên tiếp (`CtrlBackspace`), **Giữ chữ Preedit khi bấm chuột** (`CommitOnReset`), và nâng cấp phím `Esc` chuyển đổi qua lại EN ↔ VI kể cả sau khi bấm Backspace.
+- Cải thiện độ ổn định trong GNOME Console (KGX) với `fish` và ứng dụng TUI (gộp mã xóa + chữ thay thế trong một lần commit, tránh mất từ đang gõ khi terminal vẽ lại con trỏ).
+
+---
+
 ## 1.2.0
 
 - Sửa lỗi gõ `tieengs` ra `tieêngếng` trong GNOME Console (KGX) trên Wayland. Photon dùng preedit khi terminal không nhận mã xóa qua GNOME Shell.
