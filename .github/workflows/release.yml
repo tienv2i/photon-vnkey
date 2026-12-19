@@ -1,26 +1,173 @@
-name: Publish beta
+name: Release
+
 on:
   push:
-    tags: ['v*-beta']
+    tags: ['v*']
+  workflow_dispatch:
+
 permissions:
   contents: write
+
 jobs:
-  publish:
-    runs-on: ubuntu-latest
+  source:
+    runs-on: ubuntu-24.04
+    outputs:
+      version: ${{ steps.meta.outputs.version }}
+      tarball: ${{ steps.meta.outputs.tarball }}
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - name: Archive tagged source
+      - id: meta
         run: |
           set -euo pipefail
-          name="photon-vnkey-${GITHUB_REF_NAME#v}"
-          git archive --prefix="$name/" --format=tar HEAD | gzip -n > "$name.tar.gz"
-          sha256sum "$name.tar.gz" > SHA256SUMS
-      - name: Publish GitHub pre-release
+          ver="${GITHUB_REF_NAME#v}"
+          if [[ "$GITHUB_REF_TYPE" != "tag" ]]; then
+            ver=$(sed -n 's/^version = "\(.*\)"/\1/p' bamboo-rs/Cargo.toml | head -n 1)
+          fi
+          echo "version=$ver" >> "$GITHUB_OUTPUT"
+          echo "tarball=photon-vnkey-${ver}.tar.gz" >> "$GITHUB_OUTPUT"
+      - name: Archive source
+        run: |
+          set -euo pipefail
+          ver="${{ steps.meta.outputs.version }}"
+          git archive --prefix="photon-vnkey-${ver}/" --format=tar HEAD | gzip -n > "photon-vnkey-${ver}.tar.gz"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: source-tarball
+          path: ${{ steps.meta.outputs.tarball }}
+
+  build-rpm:
+    needs: source
+    runs-on: ubuntu-24.04
+    container:
+      image: fedora:latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: source-tarball
+          path: /root/rpmbuild/SOURCES
+      - name: Install build dependencies
+        run: |
+          dnf install -y --setopt=install_weak_deps=False \
+            rpm-build cmake ninja-build gcc-c++ pkgconf-pkg-config \
+            fcitx5-devel glib2-devel rust cargo
+      - name: Build RPM
+        run: |
+          set -euo pipefail
+          mkdir -p /root/rpmbuild/{BUILD,RPMS,SOURCES,SPECS,SRPMS}
+          cp packaging/rpm/photon-vnkey.spec /root/rpmbuild/SPECS/
+          rpmbuild -bb /root/rpmbuild/SPECS/photon-vnkey.spec
+          mkdir -p dist
+          cp /root/rpmbuild/RPMS/*/*.rpm dist/
+          ls -lh dist/
+      - uses: actions/upload-artifact@v4
+        with:
+          name: package-rpm
+          path: dist/*.rpm
+
+  build-arch:
+    needs: source
+    runs-on: ubuntu-24.04
+    container:
+      image: archlinux:latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: source-tarball
+          path: build-arch
+      - name: Install build dependencies
+        run: |
+          pacman -Syu --noconfirm --needed \
+            base-devel cmake ninja pkgconf fcitx5 glib2 rust
+      - name: Build Arch package (.pkg.tar.zst)
+        run: |
+          set -euo pipefail
+          cp packaging/arch/PKGBUILD build-arch/
+          useradd -m builder
+          chown -R builder:builder build-arch
+          su - builder -c "cd '$PWD/build-arch' && makepkg -d --noconfirm"
+          mkdir -p dist
+          cp build-arch/*.pkg.tar.zst dist/
+          ls -lh dist/
+      - uses: actions/upload-artifact@v4
+        with:
+          name: package-arch
+          path: dist/*.pkg.tar.zst
+
+  build-deb:
+    needs: source
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: source-tarball
+          path: build-deb
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            debhelper dpkg-dev cmake ninja-build g++ pkg-config \
+            libfcitx5core-dev libfcitx5config-dev libfcitx5utils-dev \
+            libglib2.0-dev
+      - name: Ensure Rust >= 1.88
+        run: |
+          set -euo pipefail
+          if ! command -v cargo >/dev/null 2>&1; then
+            curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal
+            echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+          fi
+          rustc --version
+      - name: Build DEB
+        run: |
+          set -euo pipefail
+          ver="${{ needs.source.outputs.version }}"
+          tar -xzf "build-deb/${{ needs.source.outputs.tarball }}" -C build-deb
+          cp -r packaging/debian "build-deb/photon-vnkey-${ver}/debian"
+          chmod +x "build-deb/photon-vnkey-${ver}/debian/rules"
+          (cd "build-deb/photon-vnkey-${ver}" && dpkg-buildpackage -us -uc -b)
+          mkdir -p dist
+          cp build-deb/*.deb dist/
+          ls -lh dist/
+      - uses: actions/upload-artifact@v4
+        with:
+          name: package-deb
+          path: dist/*.deb
+
+  publish:
+    if: github.ref_type == 'tag'
+    needs: [source, build-rpm, build-arch, build-deb]
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          path: release-assets
+          merge-multiple: true
+      - name: Generate checksums and publish GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "$GITHUB_REF_NAME" --verify-tag --prerelease \
-            --title "Photon VNKey ${GITHUB_REF_NAME#v}" --notes-file CHANGELOG.md \
-            "photon-vnkey-${GITHUB_REF_NAME#v}.tar.gz" SHA256SUMS
+          set -euo pipefail
+          cd release-assets
+          sha256sum * > SHA256SUMS
+          ls -lh
+          extra=()
+          if [[ "$GITHUB_REF_NAME" == *-* ]]; then
+            extra+=(--prerelease)
+          fi
+          gh release create "$GITHUB_REF_NAME" --verify-tag "${extra[@]}" \
+            --title "Photon VNKey ${GITHUB_REF_NAME#v}" \
+            --notes-file "$GITHUB_WORKSPACE/CHANGELOG.md" \
+            *

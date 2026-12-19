@@ -1,0 +1,61 @@
+%global pkgver 1.1.0-beta
+%global debug_package %{nil}
+
+Name:           photon-vnkey
+Version:        1.1.0~beta
+Release:        1%{?dist}
+Summary:        Minimal Vietnamese Unicode input method for Fcitx5
+License:        GPL-3.0-or-later AND LGPL-2.1-or-later
+URL:            https://github.com/tienv2i/photon-vnkey
+Source0:        %{name}-%{pkgver}.tar.gz
+
+BuildRequires:  cmake >= 3.20
+BuildRequires:  ninja-build
+BuildRequires:  gcc-c++
+BuildRequires:  pkgconfig(Fcitx5Core) >= 5.1
+BuildRequires:  pkgconfig(glib-2.0)
+BuildRequires:  cargo
+BuildRequires:  rust >= 1.88
+
+Requires:       fcitx5 >= 5.1
+Requires:       python3
+Requires:       python3-dbus
+Requires:       python3-gobject
+Requires:       gtk4
+Requires:       libadwaita
+
+%description
+Photon VNKey is a minimal, deterministic Vietnamese Unicode input method for
+Fcitx5 on Linux supporting Telex and VNI with per-application typing modes
+and user-defined macros.
+
+%prep
+%autosetup -n %{name}-%{pkgver}
+
+%build
+cmake -S . -B build -G Ninja \
+    -DCMAKE_BUILD_TYPE=Release \
+    -DCMAKE_INSTALL_PREFIX=%{_prefix}
+cmake --build build -j%{_smp_build_ncpus}
+
+%check
+ctest --test-dir build --output-on-failure
+
+%install
+DESTDIR=%{buildroot} cmake --install build
+
+%files
+%license LICENSE LICENSES/*
+%doc README.md CHANGELOG.md
+%{_libdir}/fcitx5/libphoton-vnkey.so
+%{_datadir}/fcitx5/addon/photon-vnkey.conf
+%{_datadir}/fcitx5/inputmethod/photon-vnkey.conf
+%{_bindir}/fcitx5-photon-vnkey-settings
+%{_datadir}/applications/local.photon.VNKey.Settings.desktop
+%{_datadir}/icons/hicolor/scalable/apps/local.photon.VNKey.Settings.svg
+%{_datadir}/icons/hicolor/scalable/apps/photon-vnkey.svg
+%{_datadir}/icons/hicolor/scalable/status/fcitx-photon-vnkey-gnome.svg
+
+%changelog
+* Sat Dec 19 2026 Photon VNKey <tienv2i@users.noreply.github.com> - 1.1.0~beta-1
+- Release 1.1.0-beta with Control_L word break and multi-distro packaging

@@ -6,7 +6,7 @@
 
 Bộ gõ tiếng Việt Unicode cho **Fcitx5** trên Linux. Chọn Telex hoặc VNI, gõ theo quy tắc của bạn. Photon không tự sửa chính tả, đoán dấu, học từ hay mở rộng chữ viết tắt có sẵn.
 
-[**Tải 1.0.0-beta**](https://github.com/tienv2i/photon-vnkey/releases/tag/v1.0.0-beta) · [Thay đổi](CHANGELOG.md) · [Báo lỗi](https://github.com/tienv2i/photon-vnkey/issues)
+[**Tải 1.1.0-beta**](https://github.com/tienv2i/photon-vnkey/releases/tag/v1.1.0-beta) · [Thay đổi](CHANGELOG.md) · [Báo lỗi](https://github.com/tienv2i/photon-vnkey/issues)
 
 ## Sử dụng
 
@@ -17,38 +17,74 @@ Chọn **Photon VNKey** trong Fcitx5 để gõ tiếng Việt. Để gõ tiếng
 | Telex | `Tieengs Vieejt` | Tiếng Việt |
 | VNI | `Tie61ng Vie65t` | Tiếng Việt |
 | Telex mặc định | `ko dc coongty` | ko dc côngty |
+| Ngắt từ | `tieen` + `Ctrl_L` + `s` | tiêns |
 
 Bấm biểu tượng **pv** để đổi kiểu gõ, bật gõ tắt hoặc mở cài đặt. Có thể mở cửa sổ này từ menu ứng dụng hoặc chạy `fcitx5-photon-vnkey-settings`.
 
 <img src="docs/settings.png" width="420" alt="Cửa sổ Photon VNKey với kiểu gõ Telex, chế độ Trực tiếp và tùy chọn gõ tắt">
 
-- **Backspace** (mặc định) gửi chữ ngay, xóa phần cần thay rồi gõ lại phần đó. Trên Ptyxis, Photon dùng mã xóa của terminal. Nếu ứng dụng không nhận phím gửi lại, Photon dùng văn bản quanh con trỏ hoặc soạn tạm.
+- **Backspace** (mặc định) gửi chữ ngay, xóa phần cần thay rồi gõ lại phần đó. Trên Ptyxis/VTE, Photon dùng mã xóa của terminal. Nếu ứng dụng không nhận phím gửi lại, Photon dùng văn bản quanh con trỏ hoặc soạn tạm.
 - **SurroundingText** thay chữ bằng cách cập nhật văn bản quanh con trỏ. Nếu ô nhập không cung cấp văn bản, Photon chuyển sang soạn tạm.
 - **Preedit** gạch chân từ đang soạn và gửi khi kết thúc từ.
+- **Ngắt từ bằng `Ctrl_L`**: nhấn `Ctrl` trái để kết thúc từ hiện tại (không ảnh hưởng tổ hợp `Ctrl+C`, `Ctrl+V` hay `Ctrl_R`).
 - **Theo ứng dụng** cho phép chọn một trong ba chế độ riêng cho từng chương trình. Tên lệnh như `/status` trong terminal được gửi trực tiếp trước Enter.
 - **Quy tắc gõ** cho phép thay đổi vị trí đặt dấu, cách xử lý W, ngoặc vuông, Backspace và Esc.
 - **Bảng gõ tắt** cho phép tự đặt từ viết tắt, ví dụ `ko` → `không`. Bấm **+**, quay lại, bật **Gõ tắt** rồi bấm **Lưu**.
 
-## Cài đặt trên Fedora
+## Cài đặt nhanh (Fedora, Arch, Debian/Ubuntu)
 
-Bản beta đã được kiểm thử trên Fedora 45 x86_64, GNOME Wayland và Fcitx5 5.1.25. Cần Fcitx5 đang chạy trong phiên desktop, Rust 1.88 trở lên, trình biên dịch C++20 và libadwaita 1.4 trở lên.
+Chạy bằng tài khoản desktop (không chạy trực tiếp bằng `sudo`). Script tự nhận diện bản phân phối Linux, tải gói `.rpm`, `.pkg.tar.zst` hoặc `.deb` từ [GitHub Releases](https://github.com/tienv2i/photon-vnkey/releases), kiểm tra `SHA256SUMS`, cài đặt và thêm Photon VNKey vào Fcitx5:
 
 ```bash
-sudo dnf install git fcitx5 fcitx5-devel glib2-devel gcc-c++ cmake ninja-build \
-  pkgconf-pkg-config rust cargo python3-dbus python3-gobject gtk4 libadwaita dbus-daemon
+curl -fsSL https://raw.githubusercontent.com/tienv2i/photon-vnkey/main/install.sh | bash
 ```
 
-Tải [mã nguồn bản beta](https://github.com/tienv2i/photon-vnkey/releases/tag/v1.0.0-beta) và giải nén, hoặc dùng Git.
+Hoặc tải trực tiếp gói cài đặt tại [trang phát hành v1.1.0-beta](https://github.com/tienv2i/photon-vnkey/releases/tag/v1.1.0-beta):
+
+- **Fedora / RHEL / openSUSE (`.rpm`):**
+  ```bash
+  sudo dnf install ./photon-vnkey-*.rpm
+  ```
+- **Arch Linux / CachyOS / EndeavourOS / Manjaro (`.pkg.tar.zst`):**
+  ```bash
+  sudo pacman -U ./photon-vnkey-*.pkg.tar.zst
+  ```
+- **Debian / Ubuntu / Linux Mint / Pop!_OS (`.deb`):**
+  ```bash
+  sudo apt install ./photon-vnkey_*.deb
+  ```
+
+Cấu hình cá nhân nằm ở `~/.config/fcitx5/conf/photon-vnkey.conf`.
+
+## Biên dịch từ mã nguồn
+
+Cần Fcitx5 5.1+, Rust 1.88+, trình biên dịch C++20, CMake 3.20+, GLib 2 và GTK4 + Libadwaita 1.4+.
+
+- **Fedora:**
+  ```bash
+  sudo dnf install git fcitx5 fcitx5-devel glib2-devel gcc-c++ cmake ninja-build \
+    pkgconf-pkg-config rust cargo python3-dbus python3-gobject gtk4 libadwaita dbus-daemon
+  ```
+- **Arch Linux:**
+  ```bash
+  sudo pacman -S --needed git fcitx5 glib2 gcc cmake ninja pkgconf \
+    rust python-dbus python-gobject gtk4 libadwaita dbus
+  ```
+- **Debian / Ubuntu:**
+  ```bash
+  sudo apt install git fcitx5 libfcitx5core-dev libfcitx5config-dev libfcitx5utils-dev \
+    libglib2.0-dev g++ cmake ninja-build pkg-config python3-dbus python3-gi \
+    gir1.2-gtk-4.0 gir1.2-adw-1 dbus-daemon
+  ```
+  *(Trên Ubuntu 24.04/Debian 12, cài Rust 1.88+ qua [rustup](https://rustup.rs/).)*
 
 ```bash
-git clone --branch v1.0.0-beta --depth 1 https://github.com/tienv2i/photon-vnkey.git
+git clone --branch v1.1.0-beta --depth 1 https://github.com/tienv2i/photon-vnkey.git
 cd photon-vnkey
-./install.sh
+./install.sh --source
 ```
 
-Chạy trình cài đặt bằng tài khoản desktop, không dùng sudo. Trình cài biên dịch tại chỗ, chạy kiểm thử, tạo symlink trong `~/.local`, khởi động lại Fcitx5 và thêm Photon vào nhóm hiện tại. Hãy hoàn tất từ đang gõ trước khi chạy và giữ thư mục dự án sau khi cài.
-
-Cấu hình mặc định nằm ở `~/.config/fcitx5/conf/photon-vnkey.conf`. Để gỡ, chạy `./dev uninstall` từ thư mục dự án trước khi di chuyển hoặc xóa thư mục. Cấu hình cá nhân được giữ lại.
+Để gỡ bản cài từ mã nguồn, chạy `./dev uninstall` từ thư mục dự án trước khi xóa thư mục. Cấu hình cá nhân được giữ lại.
 
 ## Phát triển
 
@@ -66,7 +102,7 @@ Các phụ thuộc Rust đã có trong `bamboo-rs/vendor`. Các lệnh Cargo c�
 | `./dev status` | Xem thư viện đang nạp và nhóm bộ gõ |
 | `./dev use` / `./dev back` | Chọn Photon VNKey / bàn phím US |
 
-Nếu gặp lỗi, vui lòng [mở issue](https://github.com/tienv2i/photon-vnkey/issues) kèm ứng dụng, phiên bản Fcitx5, kiểu gõ, phím đã nhập và kết quả mong đợi. Chỉ dùng ví dụ không chứa thông tin riêng tư.
+Nếu gặp lỗi, vui lòng [mở issue](https://github.com/tienv2i/photon-vnkey/issues) kèm bản phân phối Linux, ứng dụng, phiên bản Fcitx5, kiểu gõ, phím đã nhập và kết quả mong đợi.
 
 ## Nguồn gốc và giấy phép
 

@@ -1,3 +1,23 @@
+## 1.1.0-beta
+
+Bản thử nghiệm hỗ trợ đa bản phân phối Linux với gói cài đặt sẵn cho Fedora/RHEL (`.rpm`), Arch Linux (`.pkg.tar.zst`) và Debian/Ubuntu (`.deb`).
+
+- Khôi phục chế độ **Backspace** làm mặc định.
+- Chuyển thẳng lệnh gạch chéo (ví dụ `/status`) qua terminal trước khi nhấn Enter.
+- Thêm phím ngắt từ **`Ctrl_L`** (không ảnh hưởng tổ hợp phím `Ctrl+...` hay `Ctrl_R`).
+- Tối ưu hệ thống build và smoke test cho nhiều bản phân phối Linux (`lib`, `lib64`, `lib/<arch>-linux-gnu`).
+- Thêm bộ đóng gói `.rpm`, `.pkg.tar.zst`, `.deb`, GitHub Actions tự động build và script cài đặt một dòng `install.sh`.
+
+### Cài đặt nhanh
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/tienv2i/photon-vnkey/main/install.sh | bash
+```
+
+Hoặc tải trực tiếp gói `.rpm`, `.pkg.tar.zst`, `.deb` cùng `SHA256SUMS` trong mục Assets bên dưới.
+
+---
+
 ## 1.0.0-beta
 
 Bản thử nghiệm đầu tiên của Photon VNKey dành cho Fcitx5 trên Linux, đã kiểm thử trên Fedora 45 với GNOME Wayland.
@@ -7,16 +27,3 @@ Bản thử nghiệm đầu tiên của Photon VNKey dành cho Fcitx5 trên Linu
 - Gõ tắt do người dùng định nghĩa, có tùy chọn phân biệt chữ hoa và chữ thường.
 - Cài đặt GTK gọn nhẹ và menu **pv** trên desktop.
 - Không tự sửa, dự đoán hay học từ.
-
-### Cài đặt
-
-Tải `photon-vnkey-1.0.0-beta.tar.gz` và `SHA256SUMS` vào cùng thư mục. Sau khi cài [các gói cần thiết](https://github.com/tienv2i/photon-vnkey/blob/v1.0.0-beta/README.md#cài-đặt-trên-fedora), chạy trong phiên Fcitx5 đang hoạt động.
-
-```bash
-sha256sum -c SHA256SUMS
-tar -xzf photon-vnkey-1.0.0-beta.tar.gz
-cd photon-vnkey-1.0.0-beta
-./install.sh
-```
-
-Bản phát hành gồm mã nguồn và thư viện Rust đi kèm. Trình cài đặt biên dịch trên máy và tạo liên kết trong tài khoản hiện tại. Hãy giữ thư mục dự án sau khi cài. Chạy `./dev uninstall` trước khi xóa hoặc chuyển thư mục.
