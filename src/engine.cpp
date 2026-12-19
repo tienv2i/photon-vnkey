@@ -11,14 +11,18 @@
 #include <glib.h>
 #include <algorithm>
 #include <array>
+#include <chrono>
 #include <string>
+#include <vector>
 
 extern "C" size_t pv_compose(const char *, size_t, uint32_t, char *, size_t);
 
 namespace fcitx {
 namespace {
 constexpr auto file = "conf/photon-vnkey.conf";
-constexpr size_t maxKeys = 64;
+constexpr size_t maxKeys    = 64;
+constexpr size_t maxHistory = 32;
+using Clock                 = std::chrono::steady_clock;
 FCITX_CONFIGURATION(Pair,
     Option<std::string> key{this, "Key", "Key", ""};
     Option<std::string> value{this, "Value", "Value", ""};);
@@ -41,18 +45,39 @@ FCITX_CONFIGURATION(Settings,
 
 enum class Mode { Auto, Surrounding, Backspace, Preedit, Terminal };
 
-struct Word : InputContextProperty {
+struct Segment {
     std::string keys, text;
-    Mode        mode          = Mode::Auto;
-    bool        inlineText    = false;
-    bool        rawMode       = false;
-    bool        ctrlLPending  = false;
-    size_t      commandLength = 0;
-    void        clear() {
+    bool        rawMode     = false;
+    bool        isSeparator = false;
+};
+
+struct Word : InputContextProperty {
+    std::string          keys, text;
+    std::vector<Segment> history;
+    Mode                 mode          = Mode::Auto;
+    bool                 inlineText    = false;
+    bool                 rawMode       = false;
+    bool                 ctrlLPending  = false;
+    bool                 focusBounce   = false;
+    Clock::time_point    lastReplace   = {};
+    size_t               commandLength = 0;
+    void                 clear() {
         keys.clear();
         text.clear();
         rawMode       = false;
         commandLength = 0;
+    }
+    void clearAll() {
+        clear();
+        history.clear();
+        focusBounce = false;
+    }
+    void pushHistory(Segment seg) {
+        if (seg.text.empty())
+            return;
+        if (history.size() >= maxHistory)
+            history.erase(history.begin());
+        history.push_back(std::move(seg));
     }
 };
 
@@ -122,6 +147,49 @@ bool deletePreviousWord(InputContext *ic) {
     return true;
 }
 
+bool hasSurroundingCheck(InputContext *ic, const Word &word) {
+    const bool hasText = ic->capabilityFlags().test(CapabilityFlag::SurroundingText) && ic->surroundingText().isValid();
+    return word.mode == Mode::Surrounding || (hasText && ic->frontend() != std::string_view("ibus"));
+}
+
+void popHistoryWord(Word &word) {
+    while (!word.history.empty() && word.history.back().isSeparator && word.history.back().text == " ")
+        word.history.pop_back();
+    if (word.history.empty())
+        return;
+    if (!word.history.back().isSeparator) {
+        word.history.pop_back();
+        return;
+    }
+    while (!word.history.empty() && word.history.back().isSeparator && word.history.back().text != " ")
+        word.history.pop_back();
+}
+
+// Pop a trailing separator (letting BackSpace pass through) and load the preceding word into word.
+bool popSeparatorForBackspace(InputContext *ic, Word &word) {
+    if (word.inlineText || word.history.empty() || !word.history.back().isSeparator)
+        return false;
+    const auto &sep = word.history.back();
+    if (hasSurroundingCheck(ic, word)) {
+        std::string expected = sep.text;
+        if (word.history.size() >= 2 && !word.history[word.history.size() - 2].isSeparator)
+            expected = word.history[word.history.size() - 2].text + expected;
+        if (!matches(ic, expected)) {
+            word.history.clear();
+            return false;
+        }
+    }
+    word.history.pop_back();
+    if (!word.history.empty() && !word.history.back().isSeparator) {
+        auto prev    = std::move(word.history.back());
+        word.history.pop_back();
+        word.keys    = std::move(prev.keys);
+        word.text    = std::move(prev.text);
+        word.rawMode = prev.rawMode;
+    }
+    return true;
+}
+
 void replaceText(InputContext *ic, Word &word, const std::string &next) {
     if (!word.inlineText) {
         size_t common = 0;
@@ -131,6 +199,8 @@ void replaceText(InputContext *ic, Word &word, const std::string &next) {
             --common;
         const auto erase = g_utf8_strlen(word.text.c_str() + common, -1);
         if (word.mode == Mode::Backspace) {
+            if (erase > 0)
+                word.lastReplace = Clock::now();
             const Key backspace(FcitxKey_BackSpace, KeyStates(), 22);
             for (glong i = 0; i < erase; ++i) {
                 ic->forwardKey(backspace, false);
@@ -230,17 +300,18 @@ class Photon final : public InputMethodEngineV2 {
         word.inlineText = word.mode == Mode::Preedit || (word.mode == Mode::Surrounding && !hasText);
     }
 
-    void expand(InputContext *ic, Word &word) const {
-        if (!*settings.macros || word.keys.empty()) return;
+    bool expand(InputContext *ic, Word &word) const {
+        if (!*settings.macros || word.keys.empty()) return false;
         for (const auto &row : *settings.table) {
             const auto &key = *row.key;
             if (key.empty() || row.value->empty()) continue;
             bool match = *settings.exact ? key == word.keys : !g_ascii_strcasecmp(key.c_str(), word.keys.c_str());
             if (match) {
                 replaceText(ic, word, *row.value);
-                break;
+                return true;
             }
         }
+        return false;
     }
 
 public:
@@ -282,7 +353,11 @@ public:
     }
     void activate(const InputMethodEntry &, InputContextEvent &event) override {
         auto *ic = event.inputContext();
-        ic->propertyFor(&words)->clear();
+        auto &word = *ic->propertyFor(&words);
+        const bool keepBounce = word.focusBounce && (Clock::now() - word.lastReplace) < std::chrono::milliseconds(150);
+        word.focusBounce = false;
+        if (!keepBounce)
+            word.clearAll();
         for (auto *action : {&method, &macro, &preferences})
             ic->statusArea().addAction(StatusGroup::InputMethod, action);
     }
@@ -293,14 +368,32 @@ public:
         // VTE terminals emit reset on PTY cursor redraws (fish, TUI apps); keep direct terminal words intact.
         if (!word.inlineText && word.mode == Mode::Terminal)
             return;
+        // Chromium contenteditable emits reset around FocusOut/FocusIn when BackSpace empties the field.
+        if (!word.inlineText && word.mode == Mode::Backspace
+            && (!word.keys.empty() || !word.history.empty())
+            && (Clock::now() - word.lastReplace) < std::chrono::milliseconds(150)) {
+            word.focusBounce = true;
+            return;
+        }
         const bool commit = *settings.commitOnReset && !ic->capabilityFlags().test(CapabilityFlag::ClientUnfocusCommit);
         finish(ic, word, commit);
+        word.history.clear();
+        word.focusBounce = false;
     }
     void deactivate(const InputMethodEntry &, InputContextEvent &event) override {
         auto *ic = event.inputContext();
         auto &word = *ic->propertyFor(&words);
         word.ctrlLPending = false;
+        // Chromium contenteditable briefly toggles text-input-v3 when BackSpace empties the field.
+        if (event.type() == EventType::InputContextFocusOut && !word.inlineText && word.mode == Mode::Backspace
+            && (!word.keys.empty() || !word.history.empty())
+            && (Clock::now() - word.lastReplace) < std::chrono::milliseconds(100)) {
+            word.focusBounce = true;
+            return;
+        }
         finish(ic, word, event.type() != EventType::InputContextFocusOut);
+        word.history.clear();
+        word.focusBounce = false;
     }
     std::string subModeIconImpl(const InputMethodEntry &, InputContext &) override { return PV_ICON; }
     void keyEvent(const InputMethodEntry &, KeyEvent &event) override {
@@ -312,12 +405,14 @@ public:
             if (sym == FcitxKey_Control_L && word.ctrlLPending) {
                 word.ctrlLPending = false;
                 finish(ic, word);
+                word.history.clear();
             }
             return;
         }
         if (ic->capabilityFlags() & CapabilityFlag::PasswordOrSensitive) {
             word.ctrlLPending = false;
             finish(ic, word, false);
+            word.history.clear();
             return;
         }
         if (sym == FcitxKey_Control_L) {
@@ -331,7 +426,7 @@ public:
         if (*settings.ctrlBackspace && sym == FcitxKey_BackSpace && mods == KeyState::Ctrl) {
             if (!word.text.empty()) {
                 if (word.inlineText) {
-                    word.clear();
+                    word.clearAll();
                     show(ic, word);
                     event.filterAndAccept();
                     return;
@@ -342,10 +437,13 @@ public:
                     event.filterAndAccept();
                     return;
                 }
+                if (word.mode == Mode::Surrounding)
+                    word.history.clear();
                 word.clear();
                 return;
             }
             if (ic->frontend() != std::string_view("ibus") && deletePreviousWord(ic)) {
+                popHistoryWord(word);
                 event.filterAndAccept();
                 return;
             }
@@ -354,21 +452,22 @@ public:
             const auto&            program      = ic->program();
             const bool             shellConsole = frontend == "ibus" && program == "org.gnome.Console.desktop";
             if (!shellConsole && (word.mode == Mode::Terminal || caps.test(CapabilityFlag::Terminal))) {
+                popHistoryWord(word);
                 ic->commitString("\x17");
                 event.filterAndAccept();
                 return;
             }
+            if (!word.inlineText && word.mode == Mode::Backspace)
+                popHistoryWord(word);
             return;
         }
         if (mods) {
             finish(ic, word);
+            word.history.clear();
             return;
         }
-        if (!word.inlineText && !word.text.empty()) {
-            const bool hasText = ic->capabilityFlags().test(CapabilityFlag::SurroundingText) && ic->surroundingText().isValid();
-            if ((word.mode == Mode::Surrounding || (hasText && ic->frontend() != std::string_view("ibus"))) && !matches(ic, word.text))
-                word.clear();
-        }
+        if (!word.inlineText && !word.text.empty() && hasSurroundingCheck(ic, word) && !matches(ic, word.text))
+            word.clearAll();
         if (sym == FcitxKey_Escape && *settings.restore && !word.keys.empty()) {
             word.rawMode = !word.rawMode;
             std::array<char, maxKeys * 4> buf{};
@@ -393,19 +492,55 @@ public:
         }
         if (ch == '/' && word.keys.empty()) {
             begin(ic, word);
-            if (word.inlineText || word.mode == Mode::Backspace || word.mode == Mode::Terminal)
+            if (word.inlineText || word.mode == Mode::Backspace || word.mode == Mode::Terminal) {
+                word.history.clear();
                 word.commandLength = 1;
-            return;
+                return;
+            }
+        }
+        if (sym == FcitxKey_BackSpace && word.keys.empty()) {
+            if (popSeparatorForBackspace(ic, word))
+                return;
+            if (!word.inlineText && !word.history.empty() && !word.history.back().isSeparator) {
+                if (!hasSurroundingCheck(ic, word) || matches(ic, word.history.back().text)) {
+                    auto prev    = std::move(word.history.back());
+                    word.history.pop_back();
+                    word.keys    = std::move(prev.keys);
+                    word.text    = std::move(prev.text);
+                    word.rawMode = prev.rawMode;
+                } else {
+                    word.history.clear();
+                }
+            }
         }
         if (sym == FcitxKey_BackSpace && !word.keys.empty()) ch = '\b';
         else if (!(ch < 128 && (g_ascii_isalpha(ch) || (*settings.vni && g_ascii_isdigit(ch))
                   || (!*settings.vni && *settings.brackets && (ch == '[' || ch == ']' || ch == '{' || ch == '}'))))) {
+            const bool isSep = sym == FcitxKey_space || (ch < 128 && (g_ascii_ispunct(ch) || g_ascii_isdigit(ch)));
+            bool expanded = false;
             if (sym == FcitxKey_space || sym == FcitxKey_Return || (ch < 128 && g_ascii_ispunct(ch)))
-                expand(ic, word);
+                expanded = expand(ic, word);
+            if (isSep && !word.inlineText) {
+                if (expanded) {
+                    word.history.clear();
+                } else {
+                    if (!word.text.empty())
+                        word.pushHistory({word.keys, word.text, word.rawMode, false});
+                    if (!word.history.empty()) {
+                        const char sepChar = sym == FcitxKey_space ? ' ' : static_cast<char>(ch);
+                        word.pushHistory({std::string(1, sepChar), std::string(1, sepChar), false, true});
+                    }
+                }
+            } else {
+                word.history.clear();
+            }
             finish(ic, word);
             return;
         }
-        if (word.keys.size() >= maxKeys) finish(ic, word);
+        if (word.keys.size() >= maxKeys) {
+            finish(ic, word);
+            word.history.clear();
+        }
         if (word.keys.empty()) begin(ic, word);
         word.keys.push_back(static_cast<char>(ch));
         std::array<char, maxKeys * 4> buf{};

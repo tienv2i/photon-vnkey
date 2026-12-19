@@ -7,9 +7,11 @@
 #include <fcitx/inputpanel.h>
 #include <fcitx-config/iniparser.h>
 #include <glib.h>
-#include <iostream>
+#include <chrono>
 #include <filesystem>
+#include <iostream>
 #include <memory>
+#include <thread>
 
 using namespace fcitx;
 void check(bool ok, const std::string& message) {
@@ -207,6 +209,159 @@ int main() {
             check(ev.accepted(), "brave ibus accepts key");
         }
         check(brave.line == "boot" && brave.deletions == 0 && brave.presses > 0, "Auto avoids ibus deleteSurroundingText in Brave: " + brave.line);
+        // Transient FocusOut -> FocusIn right after BackSpace replacement (Gemini empty contenteditable).
+        Field gemini(instance, "brave-browser.desktop", "ibus");
+        gemini.setCapabilityFlags(CapabilityFlags{CapabilityFlag::Preedit, CapabilityFlag::FormattedPreedit, CapabilityFlag::SurroundingText});
+        for (char c : std::string("ow")) {
+            KeyEvent ev(&gemini, Key(static_cast<KeySym>(c)), false);
+            engine->keyEvent(entry, ev);
+            check(ev.accepted(), "gemini ow accepts key");
+        }
+        check(gemini.line == "ơ", "gemini ow composes ơ: " + gemini.line);
+        InputContextEvent resetEv(&gemini, EventType::InputContextReset);
+        InputContextEvent focusOut(&gemini, EventType::InputContextFocusOut);
+        InputContextEvent focusIn(&gemini, EventType::InputContextFocusIn);
+        engine->reset(entry, resetEv);
+        engine->deactivate(entry, focusOut);
+        engine->activate(entry, focusIn);
+        engine->reset(entry, resetEv);
+        {
+            KeyEvent ev(&gemini, Key(FcitxKey_r), false);
+            engine->keyEvent(entry, ev);
+            check(ev.accepted(), "gemini r accepts key after focus bounce");
+        }
+        check(gemini.line == "ở", "gemini owr survives transient focus bounce: " + gemini.line);
+        // Real IM switch must still clear the active word.
+        Field geminiSwitch(instance, "brave-browser.desktop", "ibus");
+        geminiSwitch.setCapabilityFlags(CapabilityFlags{CapabilityFlag::Preedit, CapabilityFlag::FormattedPreedit, CapabilityFlag::SurroundingText});
+        for (char c : std::string("ow")) {
+            KeyEvent ev(&geminiSwitch, Key(static_cast<KeySym>(c)), false);
+            engine->keyEvent(entry, ev);
+        }
+        InputContextEvent switchOut(&geminiSwitch, EventType::InputContextSwitchInputMethod);
+        engine->deactivate(entry, switchOut);
+        engine->activate(entry, focusIn);
+        {
+            KeyEvent ev(&geminiSwitch, Key(FcitxKey_r), false);
+            engine->keyEvent(entry, ev);
+        }
+        check(geminiSwitch.line == "ơr", "IM switch clears active word: " + geminiSwitch.line);
+        // Delayed FocusIn (>150ms) represents real focus loss and must clear the active word.
+        Field geminiDelayed(instance, "brave-browser.desktop", "ibus");
+        geminiDelayed.setCapabilityFlags(CapabilityFlags{CapabilityFlag::Preedit, CapabilityFlag::FormattedPreedit, CapabilityFlag::SurroundingText});
+        for (char c : std::string("ow")) {
+            KeyEvent ev(&geminiDelayed, Key(static_cast<KeySym>(c)), false);
+            engine->keyEvent(entry, ev);
+        }
+        InputContextEvent delayedOut(&geminiDelayed, EventType::InputContextFocusOut);
+        InputContextEvent delayedIn(&geminiDelayed, EventType::InputContextFocusIn);
+        engine->deactivate(entry, delayedOut);
+        std::this_thread::sleep_for(std::chrono::milliseconds(160));
+        engine->activate(entry, delayedIn);
+        {
+            KeyEvent ev(&geminiDelayed, Key(FcitxKey_r), false);
+            engine->keyEvent(entry, ev);
+        }
+        check(geminiDelayed.line == "ơr", "delayed FocusIn clears active word: " + geminiDelayed.line);
+        // Line History Stack in Backspace mode (Brave ibus): backspace across space restores previous word.
+        Field braveHist(instance, "brave-browser.desktop", "ibus");
+        braveHist.setCapabilityFlags(CapabilityFlags{CapabilityFlag::Preedit, CapabilityFlag::FormattedPreedit, CapabilityFlag::SurroundingText});
+        auto typeBrave = [&](const std::string& keys) {
+            for (char c : keys) {
+                KeyEvent ev(&braveHist, Key(static_cast<KeySym>(c)), false);
+                engine->keyEvent(entry, ev);
+                if (!ev.accepted())
+                    braveHist.line += c;
+            }
+        };
+        typeBrave("xin chao ");
+        {
+            KeyEvent bs(&braveHist, Key(FcitxKey_BackSpace), false);
+            engine->keyEvent(entry, bs);
+            check(!bs.accepted(), "backspace deletes separator natively in Backspace mode");
+            braveHist.line.pop_back();
+        }
+        typeBrave("f");
+        check(braveHist.line == "xin chào", "Backspace mode restores previous word from history: " + braveHist.line);
+    }
+    // Line History Stack in SurroundingText mode: multi-word backspace, Esc raw restore, Ctrl+Backspace sync, cursor safety.
+    {
+        Field hist(instance, "editor", "test");
+        auto hkey = [&](KeySym sym, KeyStates states = KeyStates(), bool release = false) {
+            KeyEvent ev(&hist, Key(sym, states), release);
+            engine->keyEvent(entry, ev);
+            if (!ev.accepted() && !release) {
+                if (sym == FcitxKey_BackSpace && !hist.line.empty())
+                    hist.line.resize(g_utf8_find_prev_char(hist.line.c_str(), hist.line.c_str() + hist.line.size()) - hist.line.c_str());
+                else if (sym < 128 && states == KeyStates())
+                    hist.line += static_cast<char>(sym);
+            }
+            hist.sync();
+            return ev.accepted();
+        };
+        auto htype = [&](const std::string& s) {
+            for (char c : s)
+                hkey(static_cast<KeySym>(c));
+        };
+        htype("xin chao ");
+        check(!hkey(FcitxKey_BackSpace), "backspace deletes space and restores chao");
+        htype("f");
+        check(hist.line == "xin chào", "Surrounding restores previous word for tone marking: " + hist.line);
+        // Continue backspacing through "chào" and " " to reach "xin".
+        for (int i = 0; i < 4; ++i)
+            check(hkey(FcitxKey_BackSpace), "backspace inside restored word");
+        check(hist.line == "xin ", "word erased back to space: " + hist.line);
+        check(!hkey(FcitxKey_BackSpace), "backspace deletes space before xin");
+        htype("f");
+        check(hist.line == "xìn", "multi-word history backspace reaches earlier word: " + hist.line);
+        // Esc restores raw keys after returning to a composed word.
+        htype(" tieengs ");
+        check(!hkey(FcitxKey_BackSpace), "backspace before Esc raw restore");
+        check(hkey(FcitxKey_Escape) && hist.line == "xìn tieengs", "Esc restores raw on popped word: " + hist.line);
+        // Ctrl+Backspace pops history in sync with deleted words.
+        hist.line.clear();
+        hist.sync();
+        hkey(FcitxKey_Return);
+        htype("mot hai ba");
+        check(hkey(FcitxKey_BackSpace, KeyState::Ctrl) && hist.line == "mot hai ", "1st Ctrl+BS erases active word");
+        check(hkey(FcitxKey_BackSpace, KeyState::Ctrl) && hist.line == "mot ", "2nd Ctrl+BS erases previous word and pops history");
+        check(!hkey(FcitxKey_BackSpace), "BS after Ctrl+BS deletes space and restores mot");
+        htype("oj");
+        check(hist.line == "một", "editing word before Ctrl+BS deleted words: " + hist.line);
+        // Navigation keys clear history.
+        htype(" chao ");
+        hkey(FcitxKey_Left);
+        check(!hkey(FcitxKey_BackSpace), "BS after Left arrow does not restore");
+        htype("f");
+        check(hist.line == "một chaof", "Left arrow cleared history: " + hist.line);
+        // Mismatched surrounding text (cursor jumped via click) clears history safely.
+        hist.line = "chao ";
+        hist.sync();
+        hkey(FcitxKey_Return);
+        htype("chao ");
+        hist.line = "other ";
+        hist.sync();
+        check(!hkey(FcitxKey_BackSpace), "BS with mismatched surrounding text passes through");
+        htype("f");
+        check(hist.line == "otherf", "mismatched surrounding text did not corrupt other word: " + hist.line);
+    }
+    // Line History Stack in Terminal mode (VTE).
+    {
+        Field term(instance, "kgx", "dbus");
+        term.setCapabilityFlags(CapabilityFlags{CapabilityFlag::Preedit, CapabilityFlag::FormattedPreedit});
+        for (char c : std::string("xin chao ")) {
+            KeyEvent ev(&term, Key(static_cast<KeySym>(c)), false);
+            engine->keyEvent(entry, ev);
+            if (!ev.accepted())
+                term.line += c;
+        }
+        KeyEvent bs(&term, Key(FcitxKey_BackSpace), false);
+        engine->keyEvent(entry, bs);
+        check(!bs.accepted(), "terminal backspace deletes space natively");
+        term.line.pop_back();
+        KeyEvent fkey(&term, Key(FcitxKey_f), false);
+        engine->keyEvent(entry, fkey);
+        check(fkey.accepted() && term.line == "xin chao\x7f\x7fào", "terminal restores previous word from history: " + term.line);
     }
     {
         Field console(instance, "org.gnome.Console.desktop", "ibus");
