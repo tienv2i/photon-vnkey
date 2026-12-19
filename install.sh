@@ -87,7 +87,7 @@ fi
 echo "Checking Photon VNKey release (${TARGET_VERSION}) for ${OS_ID} (${ARCH}, ${PKG_KIND})..."
 RELEASE_JSON=$(curl -fsSL -H "Accept: application/vnd.github+json" "$API_URL")
 
-read -r TAG PKG_URL SUMS_URL < <(python3 - "$PKG_KIND" "$ARCH" <<'PY' <<<"$RELEASE_JSON"
+read -r TAG PKG_URL SUMS_URL < <(python3 -c '
 import json, sys
 
 kind, arch = sys.argv[1], sys.argv[2]
@@ -122,8 +122,7 @@ for a in assets:
         pkg_url = url
 
 print(tag, pkg_url or "NONE", sums_url or "NONE")
-PY
-)
+' "$PKG_KIND" "$ARCH" <<<"$RELEASE_JSON")
 
 if [[ -z $TAG || $PKG_URL == "NONE" ]]; then
     echo "No matching ${PKG_KIND} package for ${ARCH} found in release ${TAG:-$TARGET_VERSION}." >&2
