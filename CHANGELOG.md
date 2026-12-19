@@ -1,3 +1,10 @@
+## 1.4.0
+
+- Thêm **Line History Stack**: xóa lùi bằng `BackSpace` qua khoảng trắng/dấu câu để quay lại bỏ dấu, đổi dấu, sửa chữ hoặc bấm `Esc` khôi phục phím gốc cho các từ trước đó trên cùng dòng (hỗ trợ đồng nhất trên `SurroundingText`, `Backspace` và `Terminal`, đồng bộ với `Ctrl+Backspace`).
+- Sửa lỗi mất dấu ở ký tự đầu tiên (`owr` → `ơr`) trong các trình soạn thảo `contenteditable` của Chromium (như khung chat Gemini) trên GNOME Wayland khi `BackSpace` làm rỗng ô nhập và phát `Reset`/`FocusOut`/`FocusIn` thoáng qua.
+
+---
+
 ## 1.3.0
 
 - Thêm chế độ gõ **Tự động** (`SurroundingText` → `Backspace`/`Terminal` → `Preedit`) bên cạnh 3 chế độ thủ công, tránh lỗi `|||` trên Brave/Chromium qua cầu `ibus` của GNOME Shell.

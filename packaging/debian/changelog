@@ -1,3 +1,9 @@
+photon-vnkey (1.4.0) unstable; urgency=medium
+
+  * Add line history stack for multi-word BackSpace re-editing and guard transient Chromium contenteditable focus bounces.
+
+ -- Photon VNKey <tienv2i@users.noreply.github.com>  Sun, 20 Dec 2026 03:25:00 +0700
+
 photon-vnkey (1.3.0) unstable; urgency=medium
 
   * Add Auto mode, English auto-restore, Ctrl+Backspace word deletion, and Preedit reset commit with Settings toggles.
