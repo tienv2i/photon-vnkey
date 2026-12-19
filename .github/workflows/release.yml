@@ -53,6 +53,7 @@ jobs:
       - name: Install build dependencies
         run: |
           dnf install -y --setopt=install_weak_deps=False \
+            --setopt=ip_resolve=4 --setopt=timeout=15 --setopt=retries=3 \
             rpm-build cmake ninja-build gcc-c++ pkgconf-pkg-config \
             fcitx5-devel glib2-devel rust cargo
       - name: Build RPM
@@ -116,7 +117,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
-            debhelper dpkg-dev fakeroot cmake ninja-build g++ pkg-config \
+            build-essential debhelper dpkg-dev fakeroot cmake ninja-build pkg-config \
             libfcitx5core-dev libfcitx5config-dev libfcitx5utils-dev \
             libglib2.0-dev
       - name: Ensure Rust >= 1.88
