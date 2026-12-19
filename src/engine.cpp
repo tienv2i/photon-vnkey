@@ -246,6 +246,10 @@ public:
             finish(ic, word, false);
             return;
         }
+        if (sym == FcitxKey_Control_L) {
+            finish(ic, word);
+            return;
+        }
         if (key.isModifier())
             return;
         if (key.states() & KeyStates{KeyState::Ctrl, KeyState::Alt, KeyState::Super, KeyState::Mod5}) {

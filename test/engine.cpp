@@ -90,6 +90,14 @@ int main() {
     type("tieengs vieetj ko dc coongty toi di hoc :) ");
     check(field.line=="tiếng việt ko dc côngty toi di hoc :) ",field.line);
     check(field.presses > 0 && field.presses == field.releases && field.deletions == 0, "Backspace is the default even with surrounding text");
+    type("tieen");
+    check(!key(FcitxKey_Control_L), "Control_L passes through");
+    type("s ");
+    check(field.line.ends_with("tiêns "), "Control_L breaks the word");
+    type("tieen");
+    check(!key(FcitxKey_Control_R), "Control_R passes through");
+    type("s ");
+    check(field.line.ends_with("tiến "), "Control_R keeps the word");
     type("aw");
     check(key(FcitxKey_Escape) && field.line.ends_with("aw"), "raw");
     type(" aa");
@@ -149,8 +157,12 @@ int main() {
     check(field.line.ends_with("không Ko "),"case-sensitive macro " + field.line);
     type("chaof");
     check(field.inputPanel().clientPreedit().toString()=="chào","per-app preedit");
+    check(!key(FcitxKey_Control_L), "Control_L passes through in preedit");
+    check(field.line.ends_with("chào") && field.inputPanel().clientPreedit().empty(), "Control_L commits preedit");
+    type("s");
+    check(field.inputPanel().clientPreedit().toString()=="s", "new preedit word after Control_L");
     type(" ");
-    check(field.line.ends_with("chào "),"commit preedit");
+    check(field.line.ends_with("chàos "),"commit preedit");
     field.setCapabilityFlags(CapabilityFlag::Password);
     check(!key(FcitxKey_a),"password passthrough");
     std::filesystem::remove_all(root);
