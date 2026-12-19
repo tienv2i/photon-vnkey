@@ -116,7 +116,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
-            debhelper dpkg-dev cmake ninja-build g++ pkg-config \
+            debhelper dpkg-dev fakeroot cmake ninja-build g++ pkg-config \
             libfcitx5core-dev libfcitx5config-dev libfcitx5utils-dev \
             libglib2.0-dev
       - name: Ensure Rust >= 1.88
