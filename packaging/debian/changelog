@@ -1,4 +1,4 @@
-photon-vnkey (1.1.0~beta-1) unstable; urgency=medium
+photon-vnkey (1.1.0~beta) unstable; urgency=medium
 
   * Release 1.1.0-beta with Control_L word break and multi-distro packaging.
 
