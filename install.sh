@@ -5,13 +5,13 @@
 set -euo pipefail
 
 REPO="tienv2i/photon-vnkey"
-VERSION="${PHOTON_VERSION:-latest}"
+TARGET_VERSION="${PHOTON_VERSION:-latest}"
 FROM_SOURCE=0
 
 while [[ $# -gt 0 ]]; do
     case "$1" in
         --source) FROM_SOURCE=1; shift ;;
-        --version) VERSION="${2:?Missing version}"; shift 2 ;;
+        --version) TARGET_VERSION="${2:?Missing version}"; shift 2 ;;
         -h|--help)
             cat <<'EOF'
 Usage: install.sh [--source] [--version <tag>]
@@ -78,13 +78,13 @@ if ! command -v curl >/dev/null 2>&1; then
     exit 1
 fi
 
-if [[ $VERSION == "latest" ]]; then
+if [[ $TARGET_VERSION == "latest" ]]; then
     API_URL="https://api.github.com/repos/${REPO}/releases"
 else
-    API_URL="https://api.github.com/repos/${REPO}/releases/tags/${VERSION}"
+    API_URL="https://api.github.com/repos/${REPO}/releases/tags/${TARGET_VERSION}"
 fi
 
-echo "Checking Photon VNKey release (${VERSION}) for ${OS_ID} (${ARCH}, ${PKG_KIND})..."
+echo "Checking Photon VNKey release (${TARGET_VERSION}) for ${OS_ID} (${ARCH}, ${PKG_KIND})..."
 RELEASE_JSON=$(curl -fsSL -H "Accept: application/vnd.github+json" "$API_URL")
 
 read -r TAG PKG_URL SUMS_URL < <(python3 - "$PKG_KIND" "$ARCH" <<'PY' <<<"$RELEASE_JSON"
@@ -126,7 +126,7 @@ PY
 )
 
 if [[ -z $TAG || $PKG_URL == "NONE" ]]; then
-    echo "No matching ${PKG_KIND} package for ${ARCH} found in release ${TAG:-$VERSION}." >&2
+    echo "No matching ${PKG_KIND} package for ${ARCH} found in release ${TAG:-$TARGET_VERSION}." >&2
     if [[ -n $SCRIPT_DIR && -x "$SCRIPT_DIR/dev" ]]; then
         echo "Falling back to building from local source..."
         exec "$SCRIPT_DIR/dev" install
