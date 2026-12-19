@@ -1,0 +1,36 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")"
+
+build_plugin() {
+    cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Debug -DCMAKE_INSTALL_PREFIX=/usr \
+        -DPHOTON_DEV_ROOT="$PWD/build/stage/usr" --log-level=WARNING
+    cmake --build build -j4 --target photon-vnkey check-engine
+    ctest --test-dir build --output-on-failure
+    DESTDIR="$PWD/build/stage" cmake --install build >build/photon-install.log
+    bash misc/photon-smoke.sh
+}
+
+case ${1:-} in
+    status|uninstall|restart)
+        exec /usr/bin/python3 misc/photon-session.py "$1" ;;
+    install|reload|plugin)
+        if [[ $1 == reload ]]; then
+            /usr/bin/python3 misc/photon-session.py linked
+        fi
+        build_plugin
+        if [[ $1 != plugin ]]; then
+            exec /usr/bin/python3 misc/photon-session.py "$1"
+        fi
+        exit 0 ;;
+    use) exec fcitx5-remote -s photon-vnkey ;;
+    back) exec fcitx5-remote -s keyboard-us ;;
+    --help|-h)
+        echo 'Usage: ./dev [--vni] [text] | test | plugin | install | reload | restart | status | use | back | uninstall'
+        exit 0 ;;
+esac
+cd bamboo-rs
+if [[ ${1:-} == test ]]; then
+    exec cargo test --offline --locked --lib
+fi
+exec cargo run --offline --locked --quiet --example photon-vnkey -- "$@"

@@ -1,0 +1,27 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+import sys
+import os
+from pathlib import Path
+if not os.environ["HOME"].startswith("/tmp/") or os.environ["HOME"] != os.environ.get("XDG_RUNTIME_DIR"):
+    sys.exit("Use ./dev plugin to run this test in a temporary session.")
+sys.path.insert(0, str(Path("settings-gui").resolve()))
+from main import DEFAULTS, URI, controller, pack, rows
+
+api = controller()
+def read():
+    return api.GetConfig(URI)[0]
+
+def write(values):
+    api.SetConfig(URI,pack(values))
+
+assert set(read()) == {*DEFAULTS, "Shortcuts", "Applications"}
+shortcuts = {"0": {"Key": "ko", "Value": "không"}}
+apps = {"0": {"Key": "editor", "Value": "Preedit"}}
+write({**DEFAULTS, "VNI": True, "Shortcuts": shortcuts, "Applications": apps})
+api.ReloadAddonConfig("photon-vnkey")
+result = read()
+assert result["VNI"] == "True" and rows(result["Shortcuts"]) == [("ko", "không")]
+assert rows(result["Applications"]) == [("editor","Preedit")]
+write({**DEFAULTS, "Shortcuts": {}, "Applications": {}})
+assert not rows(read()["Shortcuts"]) and not rows(read()["Applications"])
+print("Settings round-trip passed")

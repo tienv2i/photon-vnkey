@@ -1,0 +1,6 @@
+[InputMethod]
+Name=Photon VNKey
+Icon=photon-vnkey
+LangCode=vi
+Addon=photon-vnkey
+Configurable=True

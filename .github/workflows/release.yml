@@ -1,0 +1,26 @@
+name: Publish beta
+on:
+  push:
+    tags: ['v*-beta']
+permissions:
+  contents: write
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Archive tagged source
+        run: |
+          set -euo pipefail
+          name="photon-vnkey-${GITHUB_REF_NAME#v}"
+          git archive --prefix="$name/" --format=tar HEAD | gzip -n > "$name.tar.gz"
+          sha256sum "$name.tar.gz" > SHA256SUMS
+      - name: Publish GitHub pre-release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" --verify-tag --prerelease \
+            --title "Photon VNKey ${GITHUB_REF_NAME#v}" --notes-file CHANGELOG.md \
+            "photon-vnkey-${GITHUB_REF_NAME#v}.tar.gz" SHA256SUMS

@@ -1,0 +1,10 @@
+[Desktop Entry]
+Name=Photon VNKey Settings
+Name[vi]=Cài đặt Photon VNKey
+Comment=Configure the Photon VNKey input method
+Exec=fcitx5-photon-vnkey-settings
+Icon=local.photon.VNKey.Settings
+StartupWMClass=local.photon.VNKey.Settings
+Terminal=false
+Type=Application
+Categories=Settings;DesktopSettings;
