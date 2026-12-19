@@ -116,6 +116,8 @@ for a in assets:
     url = a.get("browser_download_url", "")
     if name == "SHA256SUMS":
         sums_url = url
+    elif "-debug-" in name or "-dbgsym" in name:
+        continue
     elif name.endswith(ext) and want_arch in name:
         pkg_url = url
 
@@ -142,7 +144,13 @@ curl -fsSL -o "$PKG_FILE" "$PKG_URL"
 if [[ $SUMS_URL != "NONE" ]] && command -v sha256sum >/dev/null 2>&1; then
     curl -fsSL -o "$TMPDIR/SHA256SUMS" "$SUMS_URL"
     echo "Verifying SHA-256 checksum..."
-    (cd "$TMPDIR" && grep -F " $(basename "$PKG_FILE")" SHA256SUMS | sha256sum -c -)
+    pkg_base=$(basename "$PKG_FILE")
+    expected_hash=$(awk -v f="$pkg_base" '{n=$2; gsub(/~/, ".", n); if (n == f || $2 == f) {print $1; exit}}' "$TMPDIR/SHA256SUMS")
+    if [[ -z $expected_hash ]]; then
+        echo "Warning: checksum entry for $pkg_base not found in SHA256SUMS." >&2
+        exit 1
+    fi
+    echo "$expected_hash  $PKG_FILE" | sha256sum -c -
 fi
 
 echo "Installing $(basename "$PKG_FILE")..."
