@@ -117,6 +117,12 @@ dbus-update-activation-environment --systemd GTK_IM_MODULE=fcitx
 
 Đóng toàn bộ cửa sổ KGX và mở lại từ menu ứng dụng. Xem thêm tại [docs/ai-help.md](docs/ai-help.md).
 
+Trên X11, nếu tab đầu tiên của KGX hiện nguyên `tieengs`, thử mở tab mới bằng `Ctrl+Shift+T`, quay lại tab cũ rồi chọn lại Photon VNKey.
+
+### Chrome và Code - OSS trên Sway
+
+Nếu app hiện nguyên `tieengs`, thoát hẳn app rồi thử chạy với `--ozone-platform=wayland --enable-wayland-ime --wayland-text-input-version=3`. Chọn Photon VNKey trong ô nhập và gõ lại. Xem [cách kiểm tra kết nối Fcitx5](docs/ai-help.md#chrome-và-code---oss-trên-sway).
+
 ## Biên dịch từ mã nguồn
 
 Yêu cầu: Fcitx5 5.1+, Rust 1.88+, trình biên dịch C++20, CMake 3.20+, GLib 2, GTK4 + Libadwaita 1.4+.
