@@ -41,6 +41,7 @@ FCITX_CONFIGURATION(Settings,
     Option<bool> brackets{this, "Brackets", "[ ] → ơ ư", false};
     Option<bool> autoRestore{this, "AutoRestore", "Tự khôi phục từ tiếng Anh", true};
     Option<bool> commitOnReset{this, "CommitOnReset", "Giữ chữ Preedit khi bấm chuột", true};
+    Option<int, IntConstrain> vimMode{this, "VimMode", "Chế độ Vim", 1, IntConstrain(0, 2)};
     Option<std::string> wordBreakKey{this, "WordBreakKey", "Ngắt từ", "Control_L"};
     Option<std::string> deleteWordKey{this, "DeleteWordKey", "Xóa từ đang soạn", "Control+BackSpace"};
     Option<std::string> restoreKey{this, "RestoreKey", "Khôi phục phím gốc", "Escape"};
@@ -52,6 +53,30 @@ FCITX_CONFIGURATION(Settings,
     Option<std::vector<Pair>> apps{this, "Applications", "Ứng dụng", {}};);
 
 enum class Mode { Auto, Surrounding, Backspace, Preedit, Terminal };
+enum class VimPhase { Off, Normal, Visual, CommandLine, Insert };
+
+struct VimTracker {
+    VimPhase    phase     = VimPhase::Off;
+    bool        autoVim   = false;
+    bool        suspended = false;
+    std::string seq;
+    std::string shellLine;
+    std::string cmdLine;
+
+    bool active(int mode) const { return mode == 2 || autoVim; }
+    void enterNormal() {
+        phase = VimPhase::Normal;
+        seq.clear();
+        cmdLine.clear();
+    }
+    void leaveAuto() {
+        autoVim = false;
+        phase   = VimPhase::Off;
+        seq.clear();
+        cmdLine.clear();
+        shellLine.clear();
+    }
+};
 
 struct Segment {
     std::string keys, text;
@@ -75,6 +100,7 @@ struct Word : InputContextProperty {
     Clock::time_point                lastReplace    = {};
     Clock::time_point                lastCommit    = {};
     size_t                           commandLength = 0;
+    VimTracker                       vim;
     Clock::duration sinceEdit() const {
         return std::min(Clock::now() - lastReplace, Clock::now() - lastCommit);
     }
@@ -193,6 +219,176 @@ bool matchesTap(KeySym sym, const Key &bound) {
 
 bool matchesPress(const Key &actual, const Key &bound) {
     return bound.isValid() && !bound.isModifier() && actual.check(bound);
+}
+
+bool hasChar(std::string_view set, char c) {
+    return set.find(c) != std::string_view::npos;
+}
+
+bool isTerminalIC(InputContext *ic) {
+    const auto             caps     = ic->capabilityFlags();
+    const std::string_view frontend = ic->frontend();
+    const auto            &program  = ic->program();
+    const bool             hasText  = caps.test(CapabilityFlag::SurroundingText) && ic->surroundingText().isValid();
+    if (hasText)
+        return false;
+    if (caps.test(CapabilityFlag::Terminal))
+        return true;
+    const bool gtk4 = (frontend == "dbus" && !caps.test(CapabilityFlag::KeyEventOrderFix))
+        || (frontend == "ibus" && program.starts_with("gtk4-im:"));
+    if (gtk4 && (program == "ptyxis" || program == "kgx" || program == "gtk4-im:ptyxis" || program == "gtk4-im:kgx"))
+        return true;
+    return frontend == "ibus"
+        && (program == "org.gnome.Ptyxis.desktop" || program == "org.gnome.Console.desktop" || program == "org.gnome.Terminal.desktop");
+}
+
+bool startsVimCommand(std::string_view line) {
+    while (!line.empty()) {
+        while (!line.empty() && (line.front() == ' ' || line.front() == '\t'))
+            line.remove_prefix(1);
+        const size_t end = line.find_first_of(" \t");
+        const auto   tok = line.substr(0, end);
+        if (tok.empty())
+            return false;
+        if (tok.find('=') != std::string_view::npos || tok == "sudo" || tok == "env" || tok == "doas") {
+            if (end == std::string_view::npos)
+                return false;
+            line.remove_prefix(end);
+            continue;
+        }
+        const size_t slash = tok.rfind('/');
+        const auto   base  = slash == std::string_view::npos ? tok : tok.substr(slash + 1);
+        return base == "vi" || base == "vim" || base == "nvim" || base == "view"
+            || base == "vimdiff" || base == "vimx" || base == "gvim" || base == "mvim";
+    }
+    return false;
+}
+
+bool isVimQuitCommand(std::string_view cmd) {
+    if (cmd.empty() || cmd[0] != ':')
+        return false;
+    cmd.remove_prefix(1);
+    while (!cmd.empty() && cmd.front() == ' ')
+        cmd.remove_prefix(1);
+    const size_t sp = cmd.find(' ');
+    if (sp != std::string_view::npos)
+        cmd = cmd.substr(0, sp);
+    if (!cmd.empty() && cmd.back() == '!')
+        cmd.remove_suffix(1);
+    return cmd == "q" || cmd == "qa" || cmd == "wq" || cmd == "wqa"
+        || cmd == "x" || cmd == "xa" || cmd == "quit" || cmd == "exit";
+}
+
+// Parse a Normal/Visual key sequence and update VimTracker phase.
+void stepVimNormal(VimTracker &vim, char c) {
+    if (vim.phase == VimPhase::Visual) {
+        if (hasChar("csSCRIA", c)) {
+            vim.phase = VimPhase::Insert;
+            vim.seq.clear();
+        } else if (hasChar(":/?", c)) {
+            vim.phase   = VimPhase::CommandLine;
+            vim.cmdLine = std::string(1, c);
+            vim.seq.clear();
+        } else if (hasChar("vVdxXyYDJuU~<>=pP", c)) {
+            vim.enterNormal();
+        }
+        return;
+    }
+    vim.seq.push_back(c);
+    std::string_view s = vim.seq;
+    size_t           i = 0;
+    if (!s.empty() && s[0] >= '1' && s[0] <= '9') {
+        while (i < s.size() && s[i] >= '0' && s[i] <= '9')
+            ++i;
+    }
+    s.remove_prefix(i);
+    if (s.empty())
+        return;
+    const char             first = s[0];
+    const std::string_view rest  = s.substr(1);
+    if (hasChar("iaIAoOsSCR", first)) {
+        vim.phase = VimPhase::Insert;
+        vim.seq.clear();
+        return;
+    }
+    if (hasChar(":/?", first)) {
+        vim.phase   = VimPhase::CommandLine;
+        vim.cmdLine = std::string(1, first);
+        vim.seq.clear();
+        return;
+    }
+    if (hasChar("vV", first)) {
+        vim.phase = VimPhase::Visual;
+        vim.seq.clear();
+        return;
+    }
+    if (first == 'Z') {
+        if (rest.empty())
+            return;
+        if (vim.autoVim && (rest[0] == 'Z' || rest[0] == 'Q'))
+            vim.leaveAuto();
+        else
+            vim.seq.clear();
+        return;
+    }
+    if (hasChar("rmqz@fFtT`'", first)) {
+        if (!rest.empty())
+            vim.seq.clear();
+        return;
+    }
+    if (first == 'g') {
+        if (rest.empty())
+            return;
+        if (rest[0] == 'i' || rest[0] == 'I') {
+            vim.phase = VimPhase::Insert;
+            vim.seq.clear();
+            return;
+        }
+        if (rest[0] == 'v') {
+            vim.phase = VimPhase::Visual;
+            vim.seq.clear();
+            return;
+        }
+        if (!hasChar("uU~?qw", rest[0])) {
+            vim.seq.clear();
+            return;
+        }
+        std::string_view m = rest.substr(1);
+        size_t           k = 0;
+        if (!m.empty() && m[0] >= '1' && m[0] <= '9') {
+            while (k < m.size() && m[k] >= '0' && m[k] <= '9')
+                ++k;
+        }
+        m.remove_prefix(k);
+        if (m.empty())
+            return;
+        if (hasChar("fFtT`'gia", m[0]) && m.size() < 2)
+            return;
+        vim.seq.clear();
+        return;
+    }
+    if (hasChar("cdy<>=", first)) {
+        std::string_view m = rest;
+        size_t           k = 0;
+        if (!m.empty() && m[0] >= '1' && m[0] <= '9') {
+            while (k < m.size() && m[k] >= '0' && m[k] <= '9')
+                ++k;
+        }
+        m.remove_prefix(k);
+        if (m.empty())
+            return;
+        if (m[0] == first) {
+            vim.phase = first == 'c' ? VimPhase::Insert : VimPhase::Normal;
+            vim.seq.clear();
+            return;
+        }
+        if (hasChar("fFtT`'gia", m[0]) && m.size() < 2)
+            return;
+        vim.phase = first == 'c' ? VimPhase::Insert : VimPhase::Normal;
+        vim.seq.clear();
+        return;
+    }
+    vim.seq.clear();
 }
 
 bool isBlankSurrounding(const std::string &text) {
@@ -670,6 +866,78 @@ public:
             return;
         }
         const auto mods = key.states() & KeyStates{KeyState::Ctrl, KeyState::Alt, KeyState::Super, KeyState::Mod5};
+        const auto ch   = Key::keySymToUnicode(sym);
+        const int  vMode = *settings.vimMode;
+        if (vMode == 0 && word.vim.autoVim)
+            word.vim.leaveAuto();
+        if (vMode == 1 && !word.vim.autoVim && isTerminalIC(ic)) {
+            if (sym == FcitxKey_Return || sym == FcitxKey_KP_Enter) {
+                std::string_view trimmed = word.vim.shellLine;
+                while (!trimmed.empty() && (trimmed.front() == ' ' || trimmed.front() == '\t'))
+                    trimmed.remove_prefix(1);
+                while (!trimmed.empty() && (trimmed.back() == ' ' || trimmed.back() == '\t'))
+                    trimmed.remove_suffix(1);
+                if (startsVimCommand(trimmed) || (word.vim.suspended && trimmed == "fg")) {
+                    word.vim.autoVim   = true;
+                    word.vim.suspended = false;
+                    word.vim.enterNormal();
+                }
+                word.vim.shellLine.clear();
+            } else if (sym == FcitxKey_BackSpace && !mods) {
+                if (!word.vim.shellLine.empty())
+                    word.vim.shellLine.pop_back();
+            } else if (!mods && ch >= 32 && ch < 127) {
+                if (word.vim.shellLine.size() < 128)
+                    word.vim.shellLine.push_back(static_cast<char>(ch));
+            } else {
+                word.vim.shellLine.clear();
+            }
+        }
+        if (word.vim.active(vMode)) {
+            if (word.vim.phase == VimPhase::Off)
+                word.vim.phase = VimPhase::Insert;
+            const bool ctrl = mods == KeyState::Ctrl;
+            if (ctrl && word.vim.autoVim && (sym == FcitxKey_z || sym == FcitxKey_Z)) {
+                finish(ic, word);
+                word.history.clear();
+                word.vim.leaveAuto();
+                word.vim.suspended = true;
+                return;
+            }
+            const bool vimEsc = sym == FcitxKey_Escape
+                || (ctrl && (sym == FcitxKey_bracketleft
+                             || ((sym == FcitxKey_c || sym == FcitxKey_C)
+                                 && (word.vim.autoVim || word.vim.phase == VimPhase::CommandLine))));
+            if (vimEsc) {
+                finish(ic, word);
+                word.history.clear();
+                word.vim.enterNormal();
+                return;
+            }
+            if (word.vim.phase == VimPhase::CommandLine) {
+                if (sym == FcitxKey_Return || sym == FcitxKey_KP_Enter) {
+                    if (word.vim.autoVim && isVimQuitCommand(word.vim.cmdLine))
+                        word.vim.leaveAuto();
+                    else
+                        word.vim.enterNormal();
+                } else if (sym == FcitxKey_BackSpace && !mods) {
+                    if (word.vim.cmdLine.empty())
+                        word.vim.enterNormal();
+                    else
+                        word.vim.cmdLine.pop_back();
+                } else if (!mods && ch >= 32 && ch < 127 && word.vim.cmdLine.size() < 128) {
+                    word.vim.cmdLine.push_back(static_cast<char>(ch));
+                }
+                return;
+            }
+            if (word.vim.phase == VimPhase::Normal || word.vim.phase == VimPhase::Visual) {
+                if (!mods && ch >= 32 && ch < 127)
+                    stepVimNormal(word.vim, static_cast<char>(ch));
+                else
+                    word.vim.seq.clear();
+                return;
+            }
+        }
         if (matchesPress(key, deleteWordKey)) {
             const bool isNativeCtrlBs = sym == FcitxKey_BackSpace && mods == KeyState::Ctrl;
             if (!word.text.empty()) {
@@ -746,7 +1014,7 @@ public:
                 word.clearAll();
             }
         }
-        auto ch = Key::keySymToUnicode(sym);
+        auto chEdit = ch;
         // A terminal must see the command before Return, including for live completion.
         if (word.commandLength) {
             if (sym == FcitxKey_BackSpace) {
@@ -757,17 +1025,17 @@ public:
                 }
                 return;
             }
-            if (ch < 128 && (g_ascii_isalnum(ch) || ch == '-' || ch == '_' || ch == ':' || ch == '.')) {
+            if (chEdit < 128 && (g_ascii_isalnum(chEdit) || chEdit == '-' || chEdit == '_' || chEdit == ':' || chEdit == '.')) {
                 ++word.commandLength;
                 if (word.pendingActive) {
-                    word.pendingCommit.push_back(static_cast<char>(ch));
+                    word.pendingCommit.push_back(static_cast<char>(chEdit));
                     event.filterAndAccept();
                 }
                 return;
             }
             word.commandLength = 0;
         }
-        if (ch == '/' && word.keys.empty()) {
+        if (chEdit == '/' && word.keys.empty()) {
             begin(ic, word);
             if (word.inlineText || word.mode == Mode::Backspace || word.mode == Mode::Terminal) {
                 word.history.clear();
@@ -802,12 +1070,12 @@ public:
                 }
             }
         }
-        if (sym == FcitxKey_BackSpace && !word.keys.empty()) ch = '\b';
-        else if (!(ch < 128 && (g_ascii_isalpha(ch) || (*settings.vni && g_ascii_isdigit(ch))
-                  || (!*settings.vni && *settings.brackets && (ch == '[' || ch == ']' || ch == '{' || ch == '}'))))) {
-            const bool isSep = sym == FcitxKey_space || (ch < 128 && (g_ascii_ispunct(ch) || g_ascii_isdigit(ch)));
+        if (sym == FcitxKey_BackSpace && !word.keys.empty()) chEdit = '\b';
+        else if (!(chEdit < 128 && (g_ascii_isalpha(chEdit) || (*settings.vni && g_ascii_isdigit(chEdit))
+                  || (!*settings.vni && *settings.brackets && (chEdit == '[' || chEdit == ']' || chEdit == '{' || chEdit == '}'))))) {
+            const bool isSep = sym == FcitxKey_space || (chEdit < 128 && (g_ascii_ispunct(chEdit) || g_ascii_isdigit(chEdit)));
             bool expanded = false;
-            if (sym == FcitxKey_space || sym == FcitxKey_Return || (ch < 128 && g_ascii_ispunct(ch)))
+            if (sym == FcitxKey_space || sym == FcitxKey_Return || (chEdit < 128 && g_ascii_ispunct(chEdit)))
                 expanded = expand(ic, word);
             if (isSep && !word.inlineText) {
                 if (expanded) {
@@ -816,7 +1084,7 @@ public:
                     if (!word.text.empty())
                         word.pushHistory({word.keys, word.text, word.rawMode, false});
                     if (!word.history.empty()) {
-                        const char sepChar = sym == FcitxKey_space ? ' ' : static_cast<char>(ch);
+                        const char sepChar = sym == FcitxKey_space ? ' ' : static_cast<char>(chEdit);
                         word.pushHistory({std::string(1, sepChar), std::string(1, sepChar), false, true});
                     }
                 }
@@ -826,7 +1094,7 @@ public:
             finish(ic, word);
             if (word.pendingActive) {
                 if (isSep) {
-                    word.pendingCommit.push_back(sym == FcitxKey_space ? ' ' : static_cast<char>(ch));
+                    word.pendingCommit.push_back(sym == FcitxKey_space ? ' ' : static_cast<char>(chEdit));
                 } else if (sym == FcitxKey_BackSpace) {
                     erasePendingChar(instance, ic, word);
                 } else {
@@ -841,7 +1109,7 @@ public:
             word.history.clear();
         }
         if (word.keys.empty()) begin(ic, word);
-        word.keys.push_back(static_cast<char>(ch));
+        word.keys.push_back(static_cast<char>(chEdit));
         std::array<char, maxKeys * 4> buf{};
         const auto length = pv_compose(word.keys.data(), word.keys.size(), flags(word.rawMode), buf.data(), buf.size());
         replaceText(instance, ic, word, std::string(buf.data(), length));

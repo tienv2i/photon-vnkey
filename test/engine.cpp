@@ -674,6 +674,45 @@ int main() {
         stype("ko ");
         check(sc.line.ends_with("không "), "custom ToggleMacroKey enables macros: " + sc.line);
     }
+    // Vim mode: terminal auto-detect (nvim + Enter -> Normal -> ciw Insert -> Esc -> :wq -> shell).
+    {
+        RawConfig vimCfg;
+        vimCfg.setValueByPath("TypingMode", "0");
+        vimCfg.setValueByPath("VimMode", "1");
+        vimCfg.setValueByPath("RestoreKey", "Escape");
+        engine->setConfig(vimCfg);
+        Field term(instance, "kgx", "dbus");
+        term.setCapabilityFlags(CapabilityFlags{CapabilityFlag::Preedit, CapabilityFlag::FormattedPreedit});
+        auto tkey = [&](KeySym sym, KeyStates states = KeyStates()) {
+            KeyEvent ev(&term, Key(sym, states), false);
+            engine->keyEvent(entry, ev);
+            return ev.accepted();
+        };
+        for (char c : std::string("nvim a.txt"))
+            tkey(static_cast<KeySym>(c));
+        check(!tkey(FcitxKey_Return), "Return starts auto-Vim in terminal");
+        // In Normal mode, dd and ciw pass straight through without Telex transforms.
+        for (char c : std::string("ddciw"))
+            check(!tkey(static_cast<KeySym>(c)), "Vim Normal command passes through");
+        // After ciw, Insert mode composes Vietnamese normally.
+        term.line.clear();
+        for (char c : std::string("vieetj"))
+            check(tkey(static_cast<KeySym>(c)), "Vim Insert mode accepts Vietnamese keys");
+        check(term.line.ends_with("ệt"), "Vim Insert mode composes Vietnamese: " + term.line);
+        // Esc exits Insert mode in one press without reverting the Vietnamese word.
+        const std::string beforeEsc = term.line;
+        check(!tkey(FcitxKey_Escape), "Esc passes through to exit Vim Insert mode");
+        check(term.line == beforeEsc, "Esc in Vim does not revert Vietnamese word to raw");
+        check(!tkey(FcitxKey_d) && !tkey(FcitxKey_d), "Back in Vim Normal mode after Esc");
+        // :wq + Return exits auto-Vim back to shell.
+        for (char c : std::string(":wq"))
+            check(!tkey(static_cast<KeySym>(c)), "Vim command line passes through");
+        check(!tkey(FcitxKey_Return), ":wq Return passes through and leaves auto-Vim");
+        term.line.clear();
+        for (char c : std::string("aw"))
+            check(tkey(static_cast<KeySym>(c)), "Shell resumes Vietnamese after leaving Vim");
+        check(term.line == "a\x7fă", "Shell composes normally after :wq: " + term.line);
+    }
     field.setCapabilityFlags(CapabilityFlag::Password);
     check(!key(FcitxKey_a),"password passthrough");
     std::filesystem::remove_all(root);

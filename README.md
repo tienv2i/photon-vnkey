@@ -30,7 +30,7 @@ Bấm biểu tượng **pv** để đổi kiểu gõ, bật gõ tắt hoặc m�
 - **Xóa lùi nhiều từ (Line History):** bấm `BackSpace` qua khoảng trắng/dấu câu để quay lại bỏ dấu, đổi dấu hoặc khôi phục phím gốc cho các từ trước đó trên cùng dòng.
 - **Cài đặt 3 tab (`Chung` · `Tùy chọn gõ` · `Phím tắt`):**
   - **Chung:** chọn `Telex` / `VNI`, chế độ gõ, bật/tắt **Gõ tắt**, quản lý **Bảng gõ tắt** (ví dụ `ko` → `không`) và **Theo ứng dụng**.
-  - **Tùy chọn gõ:** tùy chỉnh *Quy tắc bỏ dấu* (bỏ dấu tự do, dấu kiểu mới, `W → ư`, `[ ] → ơ ư`) và *Xóa & khôi phục* (Backspace xóa dấu trước, tự khôi phục từ tiếng Anh, giữ chữ Preedit khi bấm chuột).
+  - **Tùy chọn gõ:** tùy chỉnh *Quy tắc bỏ dấu* (bỏ dấu tự do, dấu kiểu mới, `W → ư`, `[ ] → ơ ư`) và *Xóa & khôi phục* (Backspace xóa dấu trước, tự khôi phục từ tiếng Anh, giữ chữ Preedit khi bấm chuột, **Chế độ Vim** tự nhận `vim`/`nvim` trong terminal).
   - **Phím tắt:** bấm trực tiếp để gán (kèm nút Tắt / Về mặc định) cho 5 thao tác: **Ngắt từ** (mặc định `Ctrl trái`), **Xóa từ đang soạn** (`Ctrl+BackSpace`), **Khôi phục phím gốc / EN↔VI** (`Esc`), **Bật/tắt gõ tắt nhanh**, và **Đổi nhanh Telex ↔ VNI**.
 - Tên lệnh như `/status` trong terminal được gửi trực tiếp trước `Enter`.
 

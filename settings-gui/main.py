@@ -14,7 +14,7 @@ MODES = ["Tự động", "SurroundingText", "Backspace", "Preedit"]
 MODE_KEYS = ("Auto", "Direct", "Backspace", "Preedit")
 DEFAULTS = dict(VNI=False, TypingMode=0, FreeMarking=True, ModernStyle=True,
                 BackspaceRemovesTone=False, WMode=1, Brackets=False,
-                AutoRestore=True, CommitOnReset=True,
+                AutoRestore=True, CommitOnReset=True, VimMode=1,
                 WordBreakKey="Control_L", DeleteWordKey="Control+BackSpace",
                 RestoreKey="Escape", ToggleMacroKey="", ToggleMethodKey="",
                 MacrosEnabled=False, CaseSensitive=True)
@@ -167,6 +167,7 @@ class Window(Adw.ApplicationWindow):
         self.option(editing, "BackspaceRemovesTone", "Backspace xóa dấu trước")
         self.option(editing, "AutoRestore", "Tự khôi phục từ tiếng Anh")
         self.option(editing, "CommitOnReset", "Giữ chữ Preedit khi bấm chuột")
+        self.option(editing, "VimMode", "Chế độ Vim", ["Tắt", "Tự động (Terminal)", "Luôn bật"])
 
         hotkey_group = group(hotkeys_page, "Phím tắt điều khiển")
         hotkey_group.set_description("Bấm vào nút phím tắt rồi nhấn phím hoặc tổ hợp phím mới để gán.")
@@ -255,7 +256,7 @@ class Window(Adw.ApplicationWindow):
         previous = self.controls.get(key)
         self.controls[key] = row
         value = previous.get_active() if previous else self.initial.get(key, DEFAULTS[key])
-        self.set_value(row, int(value) if key in ("WMode", "TypingMode") else str(value) == "True")
+        self.set_value(row, int(value) if key in ("WMode", "TypingMode", "VimMode") else str(value) == "True")
         if isinstance(parent, Adw.ExpanderRow):
             parent.add_row(row)
         else:
@@ -341,7 +342,7 @@ class Window(Adw.ApplicationWindow):
         result = {"CaseSensitive": str(self.initial.get("CaseSensitive", True)) == "True"}
         for key, row in self.controls.items():
             if isinstance(row, Adw.ComboRow):
-                result[key] = row.get_selected() if key in ("WMode", "TypingMode") else bool(row.get_selected())
+                result[key] = row.get_selected() if key in ("WMode", "TypingMode", "VimMode") else bool(row.get_selected())
             else:
                 result[key] = row.get_active()
         for key, spec in self.hotkeys.items():

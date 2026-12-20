@@ -7,6 +7,7 @@
   - Bảo toàn từ đang gõ khi editor web (Draft.js, Lexical trên **Pinterest**, **Facebook**) phát `Reset`/`FocusOut` sau commit hoặc khi Firefox tạm tắt cờ `SurroundingText` trong ô tìm kiếm Facebook.
 - Thiết kế lại **Cài đặt Photon VNKey** theo 3 tab (**Chung**, **Tùy chọn gõ**, **Phím tắt**) với cửa sổ rộng hơn (`600×500`).
 - Thêm tùy chỉnh trực tiếp **5 phím tắt** (nhấn phím để gán, kèm nút Tắt và Về mặc định): **Ngắt từ**, **Xóa từ đang soạn**, **Khôi phục phím gốc / EN↔VI**, **Bật/tắt gõ tắt nhanh**, và **Đổi nhanh Telex ↔ VNI**.
+- Thêm **Chế độ Vim** (`Tắt` / `Tự động (Terminal)` mặc định / `Luôn bật`): tự phát hiện `vi`/`vim`/`nvim` trong terminal, nhường phím lệnh ở Normal/Visual/Command-line và cho phép `Esc` thoát Insert mode trong 1 lần bấm mà không phá chữ tiếng Việt.
 
 ---
 
