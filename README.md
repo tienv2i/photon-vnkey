@@ -5,8 +5,8 @@
 <h1 align="center">Photon VNKey</h1>
 
 <p align="center">
-  Bộ gõ tiếng Việt Unicode gọn nhẹ cho <strong>Fcitx5</strong> trên Linux (Wayland &amp; X11).<br>
-  Gõ trực tiếp không gạch chân với Telex hoặc VNI — không tự sửa chính tả, không đoán từ.
+  Bộ gõ tiếng Việt Unicode gọn nhẹ cho <strong>Fcitx5 và IBus</strong> trên Linux (Wayland &amp; X11).<br>
+  Gõ Telex hoặc VNI trên Linux.
 </p>
 
 <p align="center">
@@ -18,7 +18,22 @@
 
 ---
 
-## Tính năng chính
+## Chọn bộ gõ
+
+| Phiên đang dùng | Gói | Lệnh mở thiết lập |
+| --- | --- | --- |
+| Fcitx5 | `photon-vnkey` | `fcitx5-photon-vnkey-settings` |
+| IBus, kể cả GNOME dùng IBus | `photon-vnkey-ibus` | `ibus-photon-vnkey-settings` |
+
+[Cài đặt và quản lý](#cài-đặt-nhanh-fedora-arch-debianubuntu) · [Thiết lập sau khi cài package](#thiết-lập-sau-khi-cài-package)
+
+### IBus
+
+Bản IBus dùng trực tiếp `ibus-daemon`. Có thể cài riêng trên máy không có Fcitx5. Mặc định, từ đang gõ nằm trong **Preedit**. Gõ `tieengs vieejt` bằng Telex hoặc `tie61ng vie65t` bằng VNI để thử. Dùng `Esc` để chuyển qua lại giữa phím gốc và chữ đã ghép, `Backspace` để sửa và `Ctrl+Backspace` để xóa từ đang soạn.
+
+Trong **Quy tắc**, có thể đổi kiểu đặt dấu, cách xử lý W và ngoặc vuông, khôi phục từ tiếng Anh, xóa dấu trước và giữ chữ khi mất focus. **Gõ trực tiếp** chỉ dùng khi app báo xử lý phím đồng bộ và xác nhận surrounding text. Nếu thiếu xác nhận, bộ gõ dùng Preedit để tránh sửa nhầm chữ. Gõ tắt, Vim, sửa từ trước, phím tắt tùy chỉnh và cấu hình theo app hiện chỉ có trên Fcitx5.
+
+## Tính năng Fcitx5
 
 - **Gõ trực tiếp (Telex &amp; VNI):** chế độ **Tự động** tự chọn chiến lược phù hợp theo từng ứng dụng (`SurroundingText`, `Backspace`, `Terminal` hoặc `Preedit`) mà không cần cấu hình biến môi trường `GTK_IM_MODULE` / `QT_IM_MODULE`.
 - **Tương thích tốt trên GNOME Wayland &amp; ứng dụng thực tế:**
@@ -30,7 +45,7 @@
 - **Tùy chỉnh 5 phím tắt trực tiếp:** bấm để gán phím đơn (kể cả `Ctrl trái`, `Shift phải`, `Alt phải`) hoặc tổ hợp phím, kèm nút tắt và đặt lại mặc định.
 - **Gõ tắt &amp; Theo ứng dụng:** tự định nghĩa bảng viết tắt (ví dụ `ko` → `không`) và chọn chế độ gõ riêng cho từng ứng dụng khi cần.
 
-## Giao diện cài đặt
+## Giao diện cài đặt Fcitx5
 
 Mở bằng biểu tượng **pv** trên thanh trạng thái Fcitx5, từ menu ứng dụng, hoặc chạy `fcitx5-photon-vnkey-settings`:
 
@@ -47,7 +62,7 @@ Mở bằng biểu tượng **pv** trên thanh trạng thái Fcitx5, từ menu �
   </tr>
 </table>
 
-## Hướng dẫn sử dụng
+## Hướng dẫn sử dụng Fcitx5
 
 Chọn **Photon VNKey** trong Fcitx5 để gõ tiếng Việt. Để chuyển sang tiếng Anh, dùng phím chuyển bộ gõ mặc định của Fcitx5 về **Keyboard – English (US)** (Photon không tạo công tắc Anh/Việt riêng).
 
@@ -84,28 +99,35 @@ Chọn **Photon VNKey** trong Fcitx5 để gõ tiếng Việt. Để chuyển sa
 
 ## Cài đặt nhanh (Fedora, Arch, Debian/Ubuntu)
 
-Chạy bằng tài khoản desktop (không chạy trực tiếp bằng `sudo`). Script tự nhận diện bản phân phối, tải gói `.rpm`, `.pkg.tar.zst` hoặc `.deb` từ [GitHub Releases](https://github.com/tienv2i/photon-vnkey/releases), kiểm tra `SHA256SUMS`, cài đặt và thêm Photon VNKey vào Fcitx5:
+Dùng tài khoản desktop. Script chỉ gọi `sudo` cho trình quản lý gói. Tải và xem script trước khi chạy.
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/tienv2i/photon-vnkey/main/install.sh | bash
+curl -fL https://raw.githubusercontent.com/tienv2i/photon-vnkey/main/install.sh -o install.sh
+bash install.sh
 ```
 
-Hoặc tải trực tiếp gói cài đặt tại [trang phát hành](https://github.com/tienv2i/photon-vnkey/releases):
+Menu cho chọn backend rồi chọn thao tác. Khi chạy tự động, ghi rõ backend. Nếu bỏ qua `--backend`, script chọn Fcitx5 để giữ tương thích với lệnh cũ. Thay `ibus` bằng `fcitx5` trong các lệnh sau để quản lý Fcitx5.
 
-- **Fedora / RHEL / openSUSE (`.rpm`):**
-  ```bash
-  sudo dnf install ./photon-vnkey-*.rpm
-  ```
-- **Arch Linux / CachyOS / EndeavourOS / Manjaro (`.pkg.tar.zst`):**
-  ```bash
-  sudo pacman -U ./photon-vnkey-*.pkg.tar.zst
-  ```
-- **Debian / Ubuntu / Linux Mint / Pop!_OS (`.deb`):**
-  ```bash
-  sudo apt install ./photon-vnkey_*.deb
-  ```
+```bash
+bash install.sh install --backend ibus
+bash install.sh update --backend ibus
+bash install.sh status --backend ibus
+bash install.sh reset --backend ibus
+bash install.sh uninstall --backend ibus
+```
 
-Cấu hình cá nhân được lưu tại `~/.config/fcitx5/conf/photon-vnkey.conf`.
+- Cài và cập nhật dùng gói phù hợp trong [GitHub Releases](https://github.com/tienv2i/photon-vnkey/releases) và kiểm tra `SHA256SUMS`. Dùng `--version vX.Y.Z` để chọn tag. Khi bản phát hành chưa có gói IBus cho máy bạn, dùng [mã nguồn](#biên-dịch-từ-mã-nguồn).
+- `reset` đặt lại cấu hình của backend đã chọn, kể cả gõ tắt và quy tắc theo app của Fcitx5. Bản sao lưu nằm trong `$XDG_STATE_HOME/photon-vnkey/backups` hoặc `~/.local/state/photon-vnkey/backups`. Script in đường dẫn sau khi đặt lại.
+- `uninstall` gỡ gói Photon đã chọn, giữ cấu hình cá nhân và bộ khung IBus hoặc Fcitx5. Chuyển sang bàn phím khác trước khi gỡ. Cả `reset` và `uninstall` yêu cầu xác nhận. Chỉ thêm `--yes` nếu muốn bỏ qua bước này.
+- Nếu trước đó cài bằng `./dev install`, dùng `./install.sh uninstall --backend fcitx5 --source` từ chính repo đó để gỡ liên kết trước khi chuyển sang gói hệ thống.
+
+### Thiết lập sau khi cài package
+
+**IBus** — Trong phiên dùng IBus, vào phần bàn phím của GNOME, thêm nguồn nhập **Vietnamese → Photon VNKey**. Trên desktop khác, mở `ibus-setup` và thêm Photon VNKey trong tab Input Method. Nếu chưa thấy, đăng xuất rồi đăng nhập lại. Dùng `ibus list-engine | grep photon-vnkey` để kiểm tra và `ibus engine photon-vnkey` để chọn thử trong phiên IBus đang chạy. Cấu hình lưu riêng trong GSettings với schema `local.photon.VNKey.IBus`.
+
+**Fcitx5** — Mở `fcitx5-configtool` và thêm Photon VNKey vào nhóm đang dùng nếu script chưa thêm. Cấu hình mặc định nằm tại `~/.config/fcitx5/conf/photon-vnkey.conf`.
+
+Có thể cài hai gói cùng lúc. Chỉ chạy một framework quản lý bàn phím trong mỗi phiên desktop. Script không tự đổi framework của hệ thống.
 
 ### Gõ trực tiếp trong GNOME Console (KGX) trên Arch Linux
 
@@ -124,6 +146,37 @@ Trên X11, nếu tab đầu tiên của KGX hiện nguyên `tieengs`, thử mở
 Nếu app hiện nguyên `tieengs`, thoát hẳn app rồi thử chạy với `--ozone-platform=wayland --enable-wayland-ime --wayland-text-input-version=3`. Chọn Photon VNKey trong ô nhập và gõ lại. Xem [cách kiểm tra kết nối Fcitx5](docs/ai-help.md#chrome-và-code---oss-trên-sway).
 
 ## Biên dịch từ mã nguồn
+
+### IBus
+
+Cần IBus 1.5.26 trở lên, CMake 3.20+, C++17, Rust 1.88+, GLib, D-Bus và công cụ đóng gói. Cài các gói phát triển tương ứng trước khi build.
+
+```bash
+# Arch
+sudo pacman -S --needed git base-devel cmake rust ibus glib2 dbus python-gobject python-dbus gtk4 libadwaita
+# Debian hoặc Ubuntu
+sudo apt install git build-essential cmake pkg-config ibus libibus-1.0-dev libglib2.0-dev dbus-daemon dpkg-dev
+# Fedora
+sudo dnf install git cmake gcc-c++ pkgconf-pkg-config ibus ibus-devel glib2-devel dbus-daemon rpm-build rust cargo
+```
+
+Nếu Rust trên distro quá cũ, dùng [rustup](https://rustup.rs/). Script build và chạy test với `ibus-daemon` riêng trước khi cài gói.
+
+```bash
+git clone https://github.com/tienv2i/photon-vnkey.git
+cd photon-vnkey
+./install.sh install --backend ibus --source
+```
+
+Để cập nhật từ mã nguồn, chạy `git pull --ff-only` rồi `./install.sh update --backend ibus --source`. Để chỉ build và test, chạy các lệnh sau.
+
+```bash
+cmake -S . -B build -DPHOTON_FCITX5=OFF -DPHOTON_IBUS=ON -DCMAKE_INSTALL_PREFIX=/usr
+cmake --build build
+ctest --test-dir build --output-on-failure
+```
+
+### Fcitx5
 
 Yêu cầu: Fcitx5 5.1+, Rust 1.88+, trình biên dịch C++20, CMake 3.20+, GLib 2, GTK4 + Libadwaita 1.4+.
 

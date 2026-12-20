@@ -2,23 +2,60 @@
 # SPDX-FileCopyrightText: 2026 Photon VNKey contributors
 # SPDX-License-Identifier: GPL-3.0-or-later
 import sys
+from pathlib import Path
+
 import dbus
 import gi
 
 gi.require_version("Gtk", "4.0")
 gi.require_version("Gdk", "4.0")
 gi.require_version("Adw", "1")
-from gi.repository import Adw, Gdk, Gtk
+from gi.repository import Adw, Gdk, Gio, Gtk
+
+IBUS = Path(sys.argv[0]).name == "ibus-photon-vnkey-settings"
+IBUS_KEYS = {
+    "VNI": "vni",
+    "FreeMarking": "free-marking",
+    "ModernStyle": "modern-style",
+    "WMode": "w-mode",
+    "Brackets": "brackets",
+    "BackspaceRemovesTone": "backspace-removes-tone",
+    "AutoRestore": "auto-restore",
+    "CommitOnReset": "commit-on-reset",
+    "Direct": "direct",
+}
+
+
+def ibus_config():
+    settings = Gio.Settings.new("local.photon.VNKey.IBus")
+    return {key: settings.get_value(name).unpack() for key, name in IBUS_KEYS.items()}
+
+
+def save_ibus(data):
+    settings = Gio.Settings.new("local.photon.VNKey.IBus")
+    settings.delay()
+    for key, name in IBUS_KEYS.items():
+        setter = settings.set_int if key == "WMode" else settings.set_boolean
+        if not setter(name, data[key]):
+            settings.revert()
+            return False
+    settings.apply()
+    Gio.Settings.sync()
+    return True
+
 
 URI = "fcitx://config/addon/photon-vnkey"
 MODES = ["Tự động", "SurroundingText", "Backspace", "Preedit"]
 MODE_KEYS = ("Auto", "Direct", "Backspace", "Preedit")
-DEFAULTS = dict(VNI=False, TypingMode=0, FreeMarking=True, ModernStyle=True,
-                BackspaceRemovesTone=False, WMode=1, Brackets=False,
-                AutoRestore=True, CommitOnReset=True, VimMode=1,
-                WordBreakKey="Control_L", DeleteWordKey="Control+BackSpace",
-                RestoreKey="Escape", ToggleMacroKey="", ToggleMethodKey="",
-                MacrosEnabled=False, CaseSensitive=True)
+DEFAULTS = {"VNI": False, "TypingMode": 0, "FreeMarking": True, "ModernStyle": True,
+                "BackspaceRemovesTone": False, "WMode": 1, "Brackets": False,
+                "AutoRestore": True, "CommitOnReset": True, "VimMode": 1,
+                "WordBreakKey": "Control_L", "DeleteWordKey": "Control+BackSpace",
+                "RestoreKey": "Escape", "ToggleMacroKey": "", "ToggleMethodKey": "",
+                "MacrosEnabled": False, "CaseSensitive": True}
+if IBUS:
+    DEFAULTS["Direct"] = False
+
 HOTKEYS = [
     ("WordBreakKey", "Ngắt từ", "Kết thúc từ đang soạn, giữ nguyên chữ"),
     ("DeleteWordKey", "Xóa từ đang soạn", "Xóa nhanh từ đang gõ hoặc từ liền trước"),
@@ -109,7 +146,9 @@ def group(page, title=""):
 class Window(Adw.ApplicationWindow):
     def __init__(self, app, data):
         super().__init__(application=app, title="Photon VNKey", default_width=660, default_height=560)
-        self.set_icon_name("local.photon.VNKey.Settings")
+        if IBUS:
+            self.set_title("Photon VNKey · IBus")
+        self.set_icon_name("ibus-photon-vnkey" if IBUS else "local.photon.VNKey.Settings")
         self.overlay = Adw.ToastOverlay()
         self.view = Adw.NavigationView()
         self.overlay.set_child(self.view)
@@ -134,7 +173,8 @@ class Window(Adw.ApplicationWindow):
         hotkeys_page = Adw.PreferencesPage()
         stack.add_titled_with_icon(general, "general", "Chung", "preferences-system-symbolic")
         stack.add_titled_with_icon(typing, "typing", "Quy tắc", "input-keyboard-symbolic")
-        stack.add_titled_with_icon(hotkeys_page, "hotkeys", "Phím tắt", "preferences-desktop-keyboard-shortcuts-symbolic")
+        if not IBUS:
+            stack.add_titled_with_icon(hotkeys_page, "hotkeys", "Phím tắt", "preferences-desktop-keyboard-shortcuts-symbolic")
 
         header = Adw.HeaderBar(title_widget=Adw.ViewSwitcher(stack=stack, policy=Adw.ViewSwitcherPolicy.WIDE))
         header.pack_start(button("edit-undo-symbolic", "Đặt lại tùy chọn", self.reset))
@@ -148,15 +188,20 @@ class Window(Adw.ApplicationWindow):
 
         basic = group(general)
         self.option(basic, "VNI", "Kiểu gõ", ["Telex", "VNI"])
-        self.option(basic, "TypingMode", "Chế độ gõ", MODES)
+        if IBUS:
+            self.option(basic, "Direct", "Gõ trực tiếp (SurroundingText)")
+            self.controls["Direct"].set_subtitle("Dùng Preedit nếu app xử lý phím bất đồng bộ hoặc không xác nhận nội dung. Chọn lại bộ gõ sau khi đổi.")
+            basic.set_description("Esc khôi phục phím gốc. Ctrl+Backspace xóa từ đang soạn.")
+        if not IBUS:
+            self.option(basic, "TypingMode", "Chế độ gõ", MODES)
 
-        actions = group(general)
-        self.option(actions, "MacrosEnabled", "Gõ tắt")
-        for key, title in [("Shortcuts", "Bảng gõ tắt"), ("Applications", "Theo ứng dụng")]:
-            row = Adw.ActionRow(title=title, activatable=True)
-            row.add_suffix(Gtk.Image(icon_name="go-next-symbolic"))
-            row.connect("activated", lambda _, k=key, t=title: self.edit(k, t))
-            actions.add(row)
+            actions = group(general)
+            self.option(actions, "MacrosEnabled", "Gõ tắt")
+            for key, title in [("Shortcuts", "Bảng gõ tắt"), ("Applications", "Theo ứng dụng")]:
+                row = Adw.ActionRow(title=title, activatable=True)
+                row.add_suffix(Gtk.Image(icon_name="go-next-symbolic"))
+                row.connect("activated", lambda _, k=key, t=title: self.edit(k, t))
+                actions.add(row)
 
         marking = group(typing, "Quy tắc bỏ dấu")
         self.option(marking, "FreeMarking", "Bỏ dấu tự do")
@@ -168,12 +213,13 @@ class Window(Adw.ApplicationWindow):
         self.option(editing, "BackspaceRemovesTone", "Backspace xóa dấu trước")
         self.option(editing, "AutoRestore", "Tự khôi phục từ tiếng Anh")
         self.option(editing, "CommitOnReset", "Giữ chữ Preedit khi bấm chuột")
-        self.option(editing, "VimMode", "Chế độ Vim", ["Tắt", "Tự động (Terminal)", "Luôn bật"])
+        if not IBUS:
+            self.option(editing, "VimMode", "Chế độ Vim", ["Tắt", "Tự động (Terminal)", "Luôn bật"])
 
-        hotkey_group = group(hotkeys_page, "Phím tắt điều khiển")
-        hotkey_group.set_description("Bấm vào nút phím tắt rồi nhấn phím hoặc tổ hợp phím mới để gán.")
-        for key, title, subtitle in HOTKEYS:
-            self.add_hotkey_row(hotkey_group, key, title, subtitle)
+            hotkey_group = group(hotkeys_page, "Phím tắt điều khiển")
+            hotkey_group.set_description("Bấm vào nút phím tắt rồi nhấn phím hoặc tổ hợp phím mới để gán.")
+            for key, title, subtitle in HOTKEYS:
+                self.add_hotkey_row(hotkey_group, key, title, subtitle)
 
         self.controls["VNI"].connect("notify::selected", self.toggle_telex)
         self.toggle_telex()
@@ -282,6 +328,9 @@ class Window(Adw.ApplicationWindow):
             self.set_value(row, DEFAULTS[key])
         for key in self.hotkeys:
             self.set_hotkey(key, DEFAULTS[key])
+        if IBUS:
+            self.toast("Đã đặt lại tùy chọn.")
+            return
         self.toast("Đã đặt lại tùy chọn. Bảng gõ tắt và ứng dụng được giữ nguyên.")
 
     def toast(self, text):
@@ -346,6 +395,12 @@ class Window(Adw.ApplicationWindow):
                 result[key] = row.get_selected() if key in ("WMode", "TypingMode", "VimMode") else bool(row.get_selected())
             else:
                 result[key] = row.get_active()
+        if IBUS:
+            if save_ibus(result):
+                self.close()
+            else:
+                self.toast("Không lưu được cấu hình IBus.")
+            return
         for key, spec in self.hotkeys.items():
             result[key] = spec
         for key, table in self.tables.items():
@@ -361,12 +416,13 @@ class Window(Adw.ApplicationWindow):
 def activate(app):
     window = app.get_active_window()
     if not window:
-        data = controller().GetConfig(URI)[0]
+        data = ibus_config() if IBUS else controller().GetConfig(URI)[0]
         window = Window(app, data)
     window.present()
 
 
 if __name__ == "__main__":
-    app = Adw.Application(application_id="local.photon.VNKey.Settings")
+    app_id = "local.photon.VNKey.IBus.Settings" if IBUS else "local.photon.VNKey.Settings"
+    app = Adw.Application(application_id=app_id)
     app.connect("activate", activate)
     sys.exit(app.run(sys.argv))

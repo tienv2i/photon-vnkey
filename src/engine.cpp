@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Photon VNKey contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "engine.h"
+#include "compose.h"
 #include <fcitx/action.h>
 #include <fcitx/instance.h>
 #include <fcitx/inputcontext.h>
@@ -18,12 +19,10 @@
 #include <string>
 #include <vector>
 
-extern "C" size_t pv_compose(const char *, size_t, uint32_t, char *, size_t);
-
 namespace fcitx {
 namespace {
 constexpr auto     file              = "conf/photon-vnkey.conf";
-constexpr size_t   maxKeys           = 64;
+constexpr size_t   maxKeys           = photon::maxKeys;
 constexpr size_t   maxHistory        = 32;
 // GNOME Shell queues forwarded keys on wl_keyboard behind text-input-v3 commits; D-Bus clients queue them in GTK/Qt.
 constexpr uint64_t ibusForwardWaitUs = 40000;
@@ -647,10 +646,7 @@ class Photon final : public InputMethodEngineV2 {
     }
 
     unsigned flags(bool raw = false) const {
-        return (*settings.vni ? 1 : 0) | (*settings.freeTone ? 0 : 2) | (*settings.modern ? 0 : 4)
-            | (*settings.w == 1 ? 8 : *settings.w == 2 ? 16 : 0) | (*settings.brackets ? 32 : 0)
-            | (*settings.toneFirst ? 64 : 0) | (*settings.autoRestore ? 128 : 0)
-            | (raw ? 256 : 0);
+        return photon::Options{*settings.vni, *settings.freeTone, *settings.modern, *settings.w, *settings.brackets, *settings.toneFirst, *settings.autoRestore}.flags(raw);
     }
 
     void begin(InputContext* ic, Word& word) const {

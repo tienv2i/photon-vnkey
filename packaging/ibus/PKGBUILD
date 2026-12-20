@@ -1,0 +1,13 @@
+pkgname=photon-vnkey-ibus
+pkgver=${PHOTON_PACKAGE_VERSION:?}
+pkgrel=1
+pkgdesc='Vietnamese Telex and VNI for IBus'
+arch=('x86_64' 'aarch64')
+license=('GPL-3.0-or-later' 'LGPL-2.1-or-later')
+url='https://github.com/tienv2i/photon-vnkey'
+depends=('ibus' 'glib2' 'gcc-libs' 'python' 'python-gobject' 'python-dbus' 'gtk4' 'libadwaita')
+options=('!debug')
+
+package() {
+    cp -a "$startdir/stage/usr" "$pkgdir/"
+}

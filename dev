@@ -7,7 +7,7 @@ build_plugin() {
     command -v ninja >/dev/null 2>&1 && gen=(-G Ninja)
     local jobs
     jobs=$(nproc 2>/dev/null || echo 4)
-    cmake -S . -B build "${gen[@]}" -DCMAKE_BUILD_TYPE=Debug -DCMAKE_INSTALL_PREFIX=/usr \
+    cmake -S . -B build "${gen[@]}" -DPHOTON_FCITX5=ON -DPHOTON_IBUS=OFF -DCMAKE_BUILD_TYPE=Debug -DCMAKE_INSTALL_PREFIX=/usr \
         -DPHOTON_DEV_ROOT="$PWD/build/stage/usr" --log-level=WARNING
     cmake --build build -j"$jobs" --target photon-vnkey check-engine
     ctest --test-dir build --output-on-failure

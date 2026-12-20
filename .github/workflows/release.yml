@@ -56,7 +56,7 @@ jobs:
           dnf install -y --setopt=install_weak_deps=False \
             --setopt=ip_resolve=4 --setopt=timeout=15 --setopt=retries=3 \
             rpm-build cmake ninja-build gcc-c++ pkgconf-pkg-config \
-            fcitx5-devel glib2-devel rust cargo
+            fcitx5-devel glib2-devel rust cargo ibus ibus-devel dbus-daemon
       - name: Build RPM
         run: |
           set -euo pipefail
@@ -65,6 +65,7 @@ jobs:
           rpmbuild --define "_topdir $PWD/rpmbuild" -bb rpmbuild/SPECS/photon-vnkey.spec
           mkdir -p dist
           cp rpmbuild/RPMS/*/*.rpm dist/
+          bash packaging/ibus/build.sh rpm build dist
           ls -lh dist/
       - uses: actions/upload-artifact@v4
         with:
@@ -87,7 +88,7 @@ jobs:
       - name: Install build dependencies
         run: |
           pacman -Syu --noconfirm --needed \
-            base-devel cmake ninja pkgconf fcitx5 glib2 rust
+            base-devel cmake ninja pkgconf fcitx5 glib2 rust ibus dbus
       - name: Build Arch package (.pkg.tar.zst)
         run: |
           set -euo pipefail
@@ -95,6 +96,7 @@ jobs:
           useradd -m builder
           chown -R builder:builder build-arch
           su - builder -c "cd '$PWD/build-arch' && makepkg -d --noconfirm"
+          su - builder -c "cd '$PWD/build-arch/src/photon-vnkey-${{ needs.source.outputs.version }}' && bash packaging/ibus/build.sh arch ../build ../.."
           mkdir -p dist
           cp build-arch/*.pkg.tar.zst dist/
           ls -lh dist/
@@ -120,7 +122,7 @@ jobs:
           sudo apt-get install -y --no-install-recommends \
             build-essential debhelper dpkg-dev fakeroot cmake ninja-build pkg-config \
             libfcitx5core-dev libfcitx5config-dev libfcitx5utils-dev \
-            libglib2.0-dev
+            libglib2.0-dev libibus-1.0-dev ibus dbus-daemon
       - name: Ensure Rust >= 1.88
         run: |
           set -euo pipefail
@@ -142,6 +144,7 @@ jobs:
           (cd "build-deb/photon-vnkey-${ver}" && dpkg-buildpackage -us -uc -b)
           mkdir -p dist
           cp build-deb/*.deb dist/
+          bash packaging/ibus/build.sh deb build dist
           ls -lh dist/
       - uses: actions/upload-artifact@v4
         with:

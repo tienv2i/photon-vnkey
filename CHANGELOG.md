@@ -1,3 +1,11 @@
+## 1.6.0
+
+- Thêm gói `photon-vnkey-ibus` để gõ Telex và VNI trực tiếp qua IBus, không cần Fcitx5. Mặc định dùng Preedit. Có thể bật gõ trực tiếp cho ô nhập hỗ trợ xử lý phím đồng bộ và surrounding text.
+- Thêm menu chọn Fcitx5 hoặc IBus trong `install.sh`. Hỗ trợ cài đặt, cập nhật, gỡ, xem trạng thái và đặt lại cấu hình có sao lưu.
+- Thêm cửa sổ thiết lập riêng cho IBus. Cấu hình Fcitx5 hiện có được giữ nguyên.
+
+---
+
 ## 1.5.3
 
 - Sửa vị trí dấu thanh cho Telex và VNI. Bật “Dấu kiểu mới” cho ra `hoà, khoẻ, thuỷ`. Tắt tùy chọn này cho ra `hòa, khỏe, thủy`.

@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component>
+  <name>org.freedesktop.IBus.PhotonVNKey</name>
+  <description>Vietnamese input method</description>
+  <exec>@CMAKE_INSTALL_FULL_LIBEXECDIR@/ibus-engine-photon-vnkey</exec>
+  <version>@PROJECT_VERSION@</version>
+  <author>Photon VNKey contributors</author>
+  <license>GPL-3.0-or-later</license>
+  <homepage>https://github.com/tienv2i/photon-vnkey</homepage>
+  <engines>
+    <engine>
+      <name>photon-vnkey</name>
+      <longname>Photon VNKey</longname>
+      <language>vi</language>
+      <license>GPL-3.0-or-later</license>
+      <author>Photon VNKey contributors</author>
+      <layout>default</layout>
+      <description>Vietnamese Telex and VNI</description>
+      <symbol>Vi</symbol>
+      <icon>@CMAKE_INSTALL_FULL_DATADIR@/icons/hicolor/scalable/apps/ibus-photon-vnkey.svg</icon>
+      <setup>@CMAKE_INSTALL_FULL_BINDIR@/ibus-photon-vnkey-settings</setup>
+    </engine>
+  </engines>
+</component>
