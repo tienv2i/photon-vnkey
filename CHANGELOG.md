@@ -1,3 +1,9 @@
+## 1.5.1
+
+- Sửa lỗi gõ tiếng Việt, rơi dấu cách (`Space`) và không xóa được bằng `BackSpace` trong **GNOME Shell Overview > Search** (dùng trực tiếp `SurroundingText` cho `ClutterText` nội bộ của GNOME Shell thay vì gửi `ForwardKeyEvent`, đồng thời commit trực tiếp dấu cách/số/dấu câu và xóa bằng `deleteSurroundingText`).
+
+---
+
 ## 1.5.0
 
 - Sửa lỗi mất dấu / xóa ngược chữ trên **Telegram** (Qt6 Wayland) và ứng dụng qua cầu `ibus` của GNOME Shell / `dbus` bằng cơ chế trì hoãn `commitString` sau `forwardKey(BackSpace)`, gộp sửa đổi khi gõ nhanh và xếp hàng phím điều khiển (`Enter`, `Shift+Enter`, `Ctrl+BackSpace`).

@@ -1,3 +1,9 @@
+photon-vnkey (1.5.1) unstable; urgency=medium
+
+  * Fix Vietnamese typing, Space, and BackSpace in GNOME Shell Overview search by using SurroundingText and committing printable separators directly.
+
+ -- Photon VNKey <tienv2i@users.noreply.github.com>  Sun, 20 Dec 2026 13:21:00 +0700
+
 photon-vnkey (1.5.0) unstable; urgency=medium
 
   * Defer ibus/dbus commitString after forwarded BackSpace (fixing Telegram Qt6 Wayland and Google Docs on Firefox).
