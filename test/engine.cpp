@@ -713,6 +713,42 @@ int main() {
             check(tkey(static_cast<KeySym>(c)), "Shell resumes Vietnamese after leaving Vim");
         check(term.line == "a\x7fă", "Shell composes normally after :wq: " + term.line);
     }
+    // GNOME Shell Overview search (ClutterText) ignores forwarded BackSpace; Auto and Backspace use SurroundingText.
+    {
+        RawConfig gsCfg;
+        gsCfg.setValueByPath("TypingMode", "0");
+        gsCfg.setValueByPath("DeleteWordKey", "Control+BackSpace");
+        engine->setConfig(gsCfg);
+        for (const char *shellProg : {"gnome-shell", "gnome-shell-overview"}) {
+            Field overview(instance, shellProg, "ibus");
+            auto gkey = [&](KeySym sym, KeyStates states = KeyStates()) {
+                KeyEvent ev(&overview, Key(sym, states), false);
+                engine->keyEvent(entry, ev);
+                overview.sync();
+                return ev.accepted();
+            };
+            for (char c : std::string("huynhf"))
+                check(gkey(static_cast<KeySym>(c)), "GNOME Shell accepts Vietnamese key");
+            check(overview.line == "huỳnh" && overview.deletions > 0 && overview.presses == 0,
+                  "GNOME Shell uses SurroundingText instead of forwarded BackSpace: " + overview.line);
+            check(gkey(FcitxKey_space) && overview.line == "huỳnh ",
+                  "GNOME Shell commits Space directly: " + overview.line);
+            for (char c : std::string("anh"))
+                check(gkey(static_cast<KeySym>(c)), "GNOME Shell accepts second word");
+            check(overview.line == "huỳnh anh", "GNOME Shell preserves space between words: " + overview.line);
+            // Backspace through "anh", the space separator, and into "huỳnh".
+            for (int i = 0; i < 4; ++i)
+                check(gkey(FcitxKey_BackSpace), "GNOME Shell BackSpace deletes via SurroundingText");
+            check(overview.line == "huỳnh" && overview.presses == 0,
+                  "GNOME Shell BackSpace deletes word and space separator: " + overview.line);
+            check(gkey(FcitxKey_BackSpace) && overview.line == "huỳn" && overview.presses == 0,
+                  "GNOME Shell BackSpace edits previous word: " + overview.line);
+            check(gkey(FcitxKey_BackSpace, KeyState::Ctrl) && overview.line.empty() && overview.presses == 0,
+                  "GNOME Shell Ctrl+BackSpace uses SurroundingText: " + overview.line);
+            check(!gkey(FcitxKey_space), "GNOME Shell passes Space through when search is empty");
+            check(!gkey(FcitxKey_Return), "GNOME Shell passes Return through");
+        }
+    }
     field.setCapabilityFlags(CapabilityFlag::Password);
     check(!key(FcitxKey_a),"password passthrough");
     std::filesystem::remove_all(root);

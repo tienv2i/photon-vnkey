@@ -226,6 +226,13 @@ bool hasChar(std::string_view set, char c) {
     return set.find(c) != std::string_view::npos;
 }
 
+bool isGnomeShell(InputContext *ic) {
+    if (ic->frontend() != std::string_view("ibus"))
+        return false;
+    const auto &program = ic->program();
+    return program == "gnome-shell" || program == "gnome-shell-overview";
+}
+
 bool isTerminalIC(InputContext *ic) {
     const auto             caps     = ic->capabilityFlags();
     const std::string_view frontend = ic->frontend();
@@ -456,6 +463,14 @@ bool matches(InputContext *ic, const std::string &old) {
     return end >= old.size() && line.compare(end - old.size(), old.size(), old) == 0;
 }
 
+bool deleteBeforeCursor(InputContext *ic) {
+    const auto &s = ic->surroundingText();
+    if (!ic->capabilityFlags().test(CapabilityFlag::SurroundingText) || !s.isValid() || s.cursor() != s.anchor() || s.cursor() == 0)
+        return false;
+    ic->deleteSurroundingText(-1, 1);
+    return true;
+}
+
 bool deletePreviousWord(InputContext *ic) {
     const auto &s = ic->surroundingText();
     if (!ic->capabilityFlags().test(CapabilityFlag::SurroundingText) || !s.isValid() || s.cursor() != s.anchor() || s.cursor() == 0)
@@ -656,19 +671,21 @@ class Photon final : public InputMethodEngineV2 {
         const auto             caps     = ic->capabilityFlags();
         const std::string_view frontend = ic->frontend();
         const auto&            program  = ic->program();
-        const bool             gtk4     = (frontend == "dbus" && !caps.test(CapabilityFlag::KeyEventOrderFix)) || (frontend == "ibus" && program.starts_with("gtk4-im:"));
-        const bool             hasText  = caps.test(CapabilityFlag::SurroundingText) && ic->surroundingText().isValid();
+        const bool             gtk4       = (frontend == "dbus" && !caps.test(CapabilityFlag::KeyEventOrderFix)) || (frontend == "ibus" && program.starts_with("gtk4-im:"));
+        const bool             hasText    = caps.test(CapabilityFlag::SurroundingText) && ic->surroundingText().isValid();
+        const bool             gnomeShell = isGnomeShell(ic);
         // GTK4 drops the terminal purpose for VTE, and ignores forwarded keys.
         const bool vte = !hasText &&
             ((gtk4 && (program == "ptyxis" || program == "kgx" || program == "gtk4-im:ptyxis" || program == "gtk4-im:kgx")) ||
              (frontend == "ibus" && (program == "org.gnome.Ptyxis.desktop" || program == "org.gnome.Console.desktop" || program == "org.gnome.Terminal.desktop")));
-        const bool noKeys = gtk4 || frontend == "xim" || (frontend == "fcitx4" && !(caps & CapabilityFlags{CapabilityFlag::FormattedPreedit, CapabilityFlag::SurroundingText}));
+        const bool noKeys = gtk4 || gnomeShell || frontend == "xim" || (frontend == "fcitx4" && !(caps & CapabilityFlags{CapabilityFlag::FormattedPreedit, CapabilityFlag::SurroundingText}));
         // DEL commits fail to erase text in KGX through GNOME Shell.
         const bool shellConsole = frontend == "ibus" && program == "org.gnome.Console.desktop";
         const bool terminalDel  = vte || (caps.test(CapabilityFlag::Terminal) && !hasText && program != "Alacritty" && program != "alacritty");
         if (word.mode == Mode::Auto) {
-            // GNOME Shell's ibus bridge has async/broken deleteSurroundingText in Chromium contenteditable.
-            if (hasText && frontend != "ibus" && !word.canvasFallback)
+            // GNOME Shell's ibus bridge has async/broken deleteSurroundingText in Chromium contenteditable,
+            // while GNOME Shell's own ClutterText ignores forwarded keys and handles SurroundingText in-process.
+            if (hasText && (frontend != "ibus" || gnomeShell) && !word.canvasFallback)
                 word.mode = Mode::Surrounding;
             else if (program.starts_with("SDL") || (shellConsole && caps.test(CapabilityFlag::Preedit)))
                 word.mode = Mode::Preedit;
@@ -965,7 +982,7 @@ public:
                 }
                 return;
             }
-            if (ic->frontend() != std::string_view("ibus") && deletePreviousWord(ic)) {
+            if ((ic->frontend() != std::string_view("ibus") || isGnomeShell(ic)) && deletePreviousWord(ic)) {
                 popHistoryWord(word);
                 event.filterAndAccept();
                 return;
@@ -1056,6 +1073,8 @@ public:
                 if (word.pendingActive) {
                     erasePendingChar(instance, ic, word);
                     event.filterAndAccept();
+                } else if (isGnomeShell(ic) && deleteBeforeCursor(ic)) {
+                    event.filterAndAccept();
                 }
                 return;
             }
@@ -1102,6 +1121,15 @@ public:
                     word.pendingKeys.push_back(key);
                 }
                 event.filterAndAccept();
+            } else if (isGnomeShell(ic) && !word.inlineText) {
+                // GNOME Shell ClutterText in Overview drops unhandled async IM keys when it lacks stage focus.
+                if (isSep && (sym != FcitxKey_space || !ic->surroundingText().text().empty())) {
+                    word.lastCommit = Clock::now();
+                    ic->commitString(std::string(1, sym == FcitxKey_space ? ' ' : static_cast<char>(chEdit)));
+                    event.filterAndAccept();
+                } else if (sym == FcitxKey_BackSpace && deleteBeforeCursor(ic)) {
+                    event.filterAndAccept();
+                }
             }
             return;
         }
