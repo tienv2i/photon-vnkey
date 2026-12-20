@@ -1,3 +1,9 @@
+## 1.5.3
+
+- Sửa vị trí dấu thanh cho Telex và VNI. Bật “Dấu kiểu mới” cho ra `hoà, khoẻ, thuỷ`. Tắt tùy chọn này cho ra `hòa, khỏe, thủy`.
+
+---
+
 ## 1.5.2
 
 - Gia cố thêm 4 trường hợp biên trên **GNOME Shell Overview > Search**:

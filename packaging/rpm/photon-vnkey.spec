@@ -1,8 +1,8 @@
-%global pkgver 1.5.2
+%global pkgver 1.5.3
 %global debug_package %{nil}
 
 Name:           photon-vnkey
-Version:        1.5.2
+Version:        1.5.3
 Release:        1%{?dist}
 Summary:        Minimal Vietnamese Unicode input method for Fcitx5
 License:        GPL-3.0-or-later AND LGPL-2.1-or-later
@@ -57,6 +57,9 @@ DESTDIR=%{buildroot} cmake --install build
 %{_datadir}/icons/hicolor/scalable/status/fcitx-photon-vnkey-gnome.svg
 
 %changelog
+* Sun Dec 20 2026 Photon VNKey <tienv2i@users.noreply.github.com> - 1.5.3-1
+- Correct modern and traditional tone placement for Telex and VNI.
+
 * Sun Dec 20 2026 Photon VNKey <tienv2i@users.noreply.github.com> - 1.5.2-1
 - Harden GNOME Shell Overview search for Preedit mode, Escape passthrough, fast close reset, and canvasFallback guard
 
