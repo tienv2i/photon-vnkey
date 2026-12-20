@@ -108,7 +108,7 @@ def group(page, title=""):
 
 class Window(Adw.ApplicationWindow):
     def __init__(self, app, data):
-        super().__init__(application=app, title="Photon VNKey", default_width=600, default_height=500)
+        super().__init__(application=app, title="Photon VNKey", default_width=660, default_height=560)
         self.set_icon_name("local.photon.VNKey.Settings")
         self.overlay = Adw.ToastOverlay()
         self.view = Adw.NavigationView()
@@ -133,7 +133,7 @@ class Window(Adw.ApplicationWindow):
         typing = Adw.PreferencesPage()
         hotkeys_page = Adw.PreferencesPage()
         stack.add_titled_with_icon(general, "general", "Chung", "preferences-system-symbolic")
-        stack.add_titled_with_icon(typing, "typing", "Tùy chọn gõ", "input-keyboard-symbolic")
+        stack.add_titled_with_icon(typing, "typing", "Quy tắc", "input-keyboard-symbolic")
         stack.add_titled_with_icon(hotkeys_page, "hotkeys", "Phím tắt", "preferences-desktop-keyboard-shortcuts-symbolic")
 
         header = Adw.HeaderBar(title_widget=Adw.ViewSwitcher(stack=stack, policy=Adw.ViewSwitcherPolicy.WIDE))
