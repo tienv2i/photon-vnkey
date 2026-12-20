@@ -1,3 +1,13 @@
+## 1.5.2
+
+- Gia cố thêm 4 trường hợp biên trên **GNOME Shell Overview > Search**:
+  - Hỗ trợ đầy đủ dấu cách (`Space`), dấu `/` và `BackSpace` ngoài từ khi dùng chế độ `Preedit`.
+  - Nhường phím `Esc` trong GNOME Shell để đóng/hủy Overview ngay thay vì đảo `RestoreKey` qua lại.
+  - Xóa sạch trạng thái khi đóng Overview nhanh (< 150ms) để không dính chữ sang ứng dụng bên dưới.
+  - Chặn `canvasFallback` chuyển nhầm GNOME Shell về `Mode::Backspace`.
+
+---
+
 ## 1.5.1
 
 - Sửa lỗi gõ tiếng Việt, rơi dấu cách (`Space`) và không xóa được bằng `BackSpace` trong **GNOME Shell Overview > Search** (dùng trực tiếp `SurroundingText` cho `ClutterText` nội bộ của GNOME Shell thay vì gửi `ForwardKeyEvent`, đồng thời commit trực tiếp dấu cách/số/dấu câu và xóa bằng `deleteSurroundingText`).

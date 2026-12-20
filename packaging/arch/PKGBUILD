@@ -1,7 +1,7 @@
 # Maintainer: Photon VNKey <tienv2i@users.noreply.github.com>
 pkgname=photon-vnkey
-_pkgver=1.5.1
-pkgver=1.5.1
+_pkgver=1.5.2
+pkgver=1.5.2
 pkgrel=1
 pkgdesc='Minimal Vietnamese Unicode input method for Fcitx5'
 arch=('x86_64' 'aarch64')

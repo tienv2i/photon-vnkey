@@ -1,3 +1,9 @@
+photon-vnkey (1.5.2) unstable; urgency=medium
+
+  * Harden GNOME Shell Overview search handling for Preedit mode (Space, slash, BackSpace), Escape passthrough, fast close reset, and canvasFallback guard.
+
+ -- Photon VNKey <tienv2i@users.noreply.github.com>  Sun, 20 Dec 2026 13:27:00 +0700
+
 photon-vnkey (1.5.1) unstable; urgency=medium
 
   * Fix Vietnamese typing, Space, and BackSpace in GNOME Shell Overview search by using SurroundingText and committing printable separators directly.
