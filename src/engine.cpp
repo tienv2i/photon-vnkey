@@ -7,11 +7,13 @@
 #include <fcitx/userinterfacemanager.h>
 #include <fcitx-config/iniparser.h>
 #include <fcitx-config/configuration.h>
+#include <fcitx-utils/event.h>
 #include <fcitx-utils/misc.h>
 #include <glib.h>
 #include <algorithm>
 #include <array>
 #include <chrono>
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -19,10 +21,12 @@ extern "C" size_t pv_compose(const char *, size_t, uint32_t, char *, size_t);
 
 namespace fcitx {
 namespace {
-constexpr auto file = "conf/photon-vnkey.conf";
-constexpr size_t maxKeys    = 64;
-constexpr size_t maxHistory = 32;
-using Clock                 = std::chrono::steady_clock;
+constexpr auto     file              = "conf/photon-vnkey.conf";
+constexpr size_t   maxKeys           = 64;
+constexpr size_t   maxHistory        = 32;
+// GNOME Shell queues forwarded keys on wl_keyboard behind text-input-v3 commits.
+constexpr uint64_t ibusForwardWaitUs = 40000;
+using Clock                          = std::chrono::steady_clock;
 FCITX_CONFIGURATION(Pair,
     Option<std::string> key{this, "Key", "Key", ""};
     Option<std::string> value{this, "Value", "Value", ""};);
@@ -52,16 +56,27 @@ struct Segment {
 };
 
 struct Word : InputContextProperty {
-    std::string          keys, text;
-    std::vector<Segment> history;
-    Mode                 mode          = Mode::Auto;
-    bool                 inlineText    = false;
-    bool                 rawMode       = false;
-    bool                 ctrlLPending  = false;
-    bool                 focusBounce   = false;
-    Clock::time_point    lastReplace   = {};
-    size_t               commandLength = 0;
-    void                 clear() {
+    std::string                      keys, text;
+    std::vector<Segment>             history;
+    std::string                      pendingCommit;
+    std::vector<Key>                 pendingKeys;
+    std::unique_ptr<EventSourceTime> pendingTimer;
+    Mode                             mode          = Mode::Auto;
+    bool                             inlineText    = false;
+    bool                             rawMode       = false;
+    bool                             ctrlLPending  = false;
+    bool                             focusBounce   = false;
+    bool                             pendingActive = false;
+    Clock::time_point                lastReplace   = {};
+    size_t                           commandLength = 0;
+    void                             clearPending() {
+        pendingActive = false;
+        pendingCommit.clear();
+        pendingKeys.clear();
+        if (pendingTimer)
+            pendingTimer->setEnabled(false);
+    }
+    void clear() {
         keys.clear();
         text.clear();
         rawMode       = false;
@@ -71,6 +86,7 @@ struct Word : InputContextProperty {
         clear();
         history.clear();
         focusBounce = false;
+        clearPending();
     }
     void pushHistory(Segment seg) {
         if (seg.text.empty())
@@ -80,6 +96,65 @@ struct Word : InputContextProperty {
         history.push_back(std::move(seg));
     }
 };
+
+glong popUtf8Tail(std::string &s, glong count) {
+    glong removed = 0;
+    while (removed < count && !s.empty()) {
+        const char *prev = g_utf8_find_prev_char(s.c_str(), s.c_str() + s.size());
+        if (!prev)
+            break;
+        s.resize(static_cast<size_t>(prev - s.c_str()));
+        ++removed;
+    }
+    return removed;
+}
+
+void flushPending(InputContext *ic, Word &word, bool commit = true) {
+    if (!word.pendingActive)
+        return;
+    const auto text = std::move(word.pendingCommit);
+    const auto keys = std::move(word.pendingKeys);
+    word.clearPending();
+    if (!commit)
+        return;
+    if (!text.empty())
+        ic->commitString(text);
+    for (const auto &k : keys) {
+        ic->forwardKey(k, false);
+        ic->forwardKey(k, true);
+    }
+}
+
+void schedulePending(Instance *instance, InputContext *ic, Word &word) {
+    word.pendingActive      = true;
+    const uint64_t deadline = now(CLOCK_MONOTONIC) + ibusForwardWaitUs;
+    if (word.pendingTimer) {
+        word.pendingTimer->setTime(deadline);
+        word.pendingTimer->setOneShot();
+        return;
+    }
+    word.pendingTimer = instance->eventLoop().addTimeEvent(
+        CLOCK_MONOTONIC, deadline, 1000, [ic, &word](EventSourceTime *, uint64_t) {
+            flushPending(ic, word, ic->hasFocus());
+            return false;
+        });
+}
+
+void forwardBackspaces(InputContext *ic, glong count) {
+    const Key backspace(FcitxKey_BackSpace, KeyStates(), 22);
+    for (glong i = 0; i < count; ++i) {
+        ic->forwardKey(backspace, false);
+        ic->forwardKey(backspace, true);
+    }
+}
+
+void erasePendingChar(Instance *instance, InputContext *ic, Word &word) {
+    if (popUtf8Tail(word.pendingCommit, 1) == 0) {
+        word.lastReplace = Clock::now();
+        forwardBackspaces(ic, 1);
+        schedulePending(instance, ic, word);
+    }
+}
 
 void show(InputContext *ic, const Word &word) {
     Text text;
@@ -190,7 +265,7 @@ bool popSeparatorForBackspace(InputContext *ic, Word &word) {
     return true;
 }
 
-void replaceText(InputContext *ic, Word &word, const std::string &next) {
+void replaceText(Instance *instance, InputContext *ic, Word &word, const std::string &next) {
     if (!word.inlineText) {
         size_t common = 0;
         while (common < word.text.size() && common < next.size() && word.text[common] == next[common])
@@ -199,14 +274,25 @@ void replaceText(InputContext *ic, Word &word, const std::string &next) {
             --common;
         const auto erase = g_utf8_strlen(word.text.c_str() + common, -1);
         if (word.mode == Mode::Backspace) {
-            if (erase > 0)
-                word.lastReplace = Clock::now();
-            const Key backspace(FcitxKey_BackSpace, KeyStates(), 22);
-            for (glong i = 0; i < erase; ++i) {
-                ic->forwardKey(backspace, false);
-                ic->forwardKey(backspace, true);
+            const bool        defer  = ic->frontend() == std::string_view("ibus");
+            const std::string suffix = common < next.size() ? next.substr(common) : std::string();
+            if (defer && (erase > 0 || word.pendingActive)) {
+                glong extraErase = erase;
+                if (word.pendingActive)
+                    extraErase -= popUtf8Tail(word.pendingCommit, erase);
+                if (extraErase > 0) {
+                    word.lastReplace = Clock::now();
+                    forwardBackspaces(ic, extraErase);
+                    schedulePending(instance, ic, word);
+                }
+                word.pendingCommit += suffix;
+            } else {
+                if (erase > 0)
+                    word.lastReplace = Clock::now();
+                forwardBackspaces(ic, erase);
+                if (!suffix.empty())
+                    ic->commitString(suffix);
             }
-            if (common < next.size()) ic->commitString(next.substr(common));
         } else if (word.mode == Mode::Terminal) {
             // VTE sends DEL to the PTY for each physical Backspace; send DEL + suffix in one commit.
             std::string chunk(erase, '\x7f');
@@ -307,7 +393,7 @@ class Photon final : public InputMethodEngineV2 {
             if (key.empty() || row.value->empty()) continue;
             bool match = *settings.exact ? key == word.keys : !g_ascii_strcasecmp(key.c_str(), word.keys.c_str());
             if (match) {
-                replaceText(ic, word, *row.value);
+                replaceText(instance, ic, word, *row.value);
                 return true;
             }
         }
@@ -370,11 +456,12 @@ public:
             return;
         // Chromium contenteditable emits reset around FocusOut/FocusIn when BackSpace empties the field.
         if (!word.inlineText && word.mode == Mode::Backspace
-            && (!word.keys.empty() || !word.history.empty())
+            && (!word.keys.empty() || !word.history.empty() || word.pendingActive)
             && (Clock::now() - word.lastReplace) < std::chrono::milliseconds(150)) {
             word.focusBounce = true;
             return;
         }
+        flushPending(ic, word, *settings.commitOnReset);
         const bool commit = *settings.commitOnReset && !ic->capabilityFlags().test(CapabilityFlag::ClientUnfocusCommit);
         finish(ic, word, commit);
         word.history.clear();
@@ -386,11 +473,12 @@ public:
         word.ctrlLPending = false;
         // Chromium contenteditable briefly toggles text-input-v3 when BackSpace empties the field.
         if (event.type() == EventType::InputContextFocusOut && !word.inlineText && word.mode == Mode::Backspace
-            && (!word.keys.empty() || !word.history.empty())
+            && (!word.keys.empty() || !word.history.empty() || word.pendingActive)
             && (Clock::now() - word.lastReplace) < std::chrono::milliseconds(100)) {
             word.focusBounce = true;
             return;
         }
+        flushPending(ic, word, event.type() != EventType::InputContextFocusOut);
         finish(ic, word, event.type() != EventType::InputContextFocusOut);
         word.history.clear();
         word.focusBounce = false;
@@ -411,6 +499,7 @@ public:
         }
         if (ic->capabilityFlags() & CapabilityFlag::PasswordOrSensitive) {
             word.ctrlLPending = false;
+            word.clearPending();
             finish(ic, word, false);
             word.history.clear();
             return;
@@ -422,6 +511,11 @@ public:
         word.ctrlLPending = false;
         if (key.isModifier())
             return;
+        if (word.pendingActive && !word.pendingKeys.empty()) {
+            word.pendingKeys.push_back(key);
+            event.filterAndAccept();
+            return;
+        }
         const auto mods = key.states() & KeyStates{KeyState::Ctrl, KeyState::Alt, KeyState::Super, KeyState::Mod5};
         if (*settings.ctrlBackspace && sym == FcitxKey_BackSpace && mods == KeyState::Ctrl) {
             if (!word.text.empty()) {
@@ -432,7 +526,7 @@ public:
                     return;
                 }
                 if (word.mode == Mode::Terminal || (word.mode == Mode::Surrounding && matches(ic, word.text))) {
-                    replaceText(ic, word, "");
+                    replaceText(instance, ic, word, "");
                     word.clear();
                     event.filterAndAccept();
                     return;
@@ -440,6 +534,10 @@ public:
                 if (word.mode == Mode::Surrounding)
                     word.history.clear();
                 word.clear();
+                if (word.pendingActive) {
+                    word.pendingKeys.push_back(key);
+                    event.filterAndAccept();
+                }
                 return;
             }
             if (ic->frontend() != std::string_view("ibus") && deletePreviousWord(ic)) {
@@ -459,11 +557,19 @@ public:
             }
             if (!word.inlineText && word.mode == Mode::Backspace)
                 popHistoryWord(word);
+            if (word.pendingActive) {
+                word.pendingKeys.push_back(key);
+                event.filterAndAccept();
+            }
             return;
         }
         if (mods) {
             finish(ic, word);
             word.history.clear();
+            if (word.pendingActive) {
+                word.pendingKeys.push_back(key);
+                event.filterAndAccept();
+            }
             return;
         }
         if (!word.inlineText && !word.text.empty() && hasSurroundingCheck(ic, word) && !matches(ic, word.text))
@@ -472,7 +578,7 @@ public:
             word.rawMode = !word.rawMode;
             std::array<char, maxKeys * 4> buf{};
             const auto length = pv_compose(word.keys.data(), word.keys.size(), flags(word.rawMode), buf.data(), buf.size());
-            replaceText(ic, word, std::string(buf.data(), length));
+            replaceText(instance, ic, word, std::string(buf.data(), length));
             if (word.text.empty()) word.clear();
             event.filterAndAccept();
             return;
@@ -482,10 +588,18 @@ public:
         if (word.commandLength) {
             if (sym == FcitxKey_BackSpace) {
                 --word.commandLength;
+                if (word.pendingActive) {
+                    erasePendingChar(instance, ic, word);
+                    event.filterAndAccept();
+                }
                 return;
             }
             if (ch < 128 && (g_ascii_isalnum(ch) || ch == '-' || ch == '_' || ch == ':' || ch == '.')) {
                 ++word.commandLength;
+                if (word.pendingActive) {
+                    word.pendingCommit.push_back(static_cast<char>(ch));
+                    event.filterAndAccept();
+                }
                 return;
             }
             word.commandLength = 0;
@@ -495,12 +609,21 @@ public:
             if (word.inlineText || word.mode == Mode::Backspace || word.mode == Mode::Terminal) {
                 word.history.clear();
                 word.commandLength = 1;
+                if (word.pendingActive) {
+                    word.pendingCommit.push_back('/');
+                    event.filterAndAccept();
+                }
                 return;
             }
         }
         if (sym == FcitxKey_BackSpace && word.keys.empty()) {
-            if (popSeparatorForBackspace(ic, word))
+            if (popSeparatorForBackspace(ic, word)) {
+                if (word.pendingActive) {
+                    erasePendingChar(instance, ic, word);
+                    event.filterAndAccept();
+                }
                 return;
+            }
             if (!word.inlineText && !word.history.empty() && !word.history.back().isSeparator) {
                 if (!hasSurroundingCheck(ic, word) || matches(ic, word.history.back().text)) {
                     auto prev    = std::move(word.history.back());
@@ -535,6 +658,16 @@ public:
                 word.history.clear();
             }
             finish(ic, word);
+            if (word.pendingActive) {
+                if (isSep) {
+                    word.pendingCommit.push_back(sym == FcitxKey_space ? ' ' : static_cast<char>(ch));
+                } else if (sym == FcitxKey_BackSpace) {
+                    erasePendingChar(instance, ic, word);
+                } else {
+                    word.pendingKeys.push_back(key);
+                }
+                event.filterAndAccept();
+            }
             return;
         }
         if (word.keys.size() >= maxKeys) {
@@ -545,7 +678,7 @@ public:
         word.keys.push_back(static_cast<char>(ch));
         std::array<char, maxKeys * 4> buf{};
         const auto length = pv_compose(word.keys.data(), word.keys.size(), flags(word.rawMode), buf.data(), buf.size());
-        replaceText(ic, word, std::string(buf.data(), length));
+        replaceText(instance, ic, word, std::string(buf.data(), length));
         if (word.text.empty()) word.clear();
         event.filterAndAccept();
     }

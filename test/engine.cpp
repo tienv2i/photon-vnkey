@@ -6,6 +6,7 @@
 #include <fcitx/inputcontext.h>
 #include <fcitx/inputpanel.h>
 #include <fcitx-config/iniparser.h>
+#include <fcitx-utils/event.h>
 #include <glib.h>
 #include <chrono>
 #include <filesystem>
@@ -22,7 +23,8 @@ void check(bool ok, const std::string& message) {
 }
 struct Field final : InputContext {
     std::string line;
-    int presses = 0, releases = 0, deletions = 0;
+    int presses = 0, releases = 0, deletions = 0, commits = 0;
+    std::vector<KeySym> forwardedOther;
     const char* frontendName;
     explicit Field(Instance& instance, const char* program = "editor", const char* frontend = "test") :
         InputContext(instance.inputContextManager(), program), frontendName(frontend) {
@@ -39,7 +41,10 @@ struct Field final : InputContext {
         auto len = g_utf8_strlen(line.c_str(), -1);
         surroundingText().setText(line,len,len);
     }
-    void commitStringImpl(const std::string &text) override {line += text;}
+    void commitStringImpl(const std::string &text) override {
+        ++commits;
+        line += text;
+    }
     void deleteSurroundingTextImpl(int offset,unsigned size) override {
         ++deletions;
         check(offset == -int(size), "delete before cursor");
@@ -48,7 +53,14 @@ struct Field final : InputContext {
         line.resize(g_utf8_offset_to_pointer(line.c_str(), count-size) - line.c_str());
     }
     void forwardKeyImpl(const ForwardKeyEvent& event) override {
-        check(event.key().sym() == FcitxKey_BackSpace, "only Backspace is forwarded");
+        if (event.key().sym() != FcitxKey_BackSpace) {
+            if (!event.isRelease()) {
+                forwardedOther.push_back(event.key().sym());
+                if (event.key().sym() == FcitxKey_Return)
+                    line += '\n';
+            }
+            return;
+        }
         if (event.isRelease()) {
             ++releases;
             return;
@@ -200,89 +212,180 @@ int main() {
         check(redraw.line == "bo\x7fô", "VTE terminal survives mid-word reset: " + redraw.line);
     }
     {
+        Field tg(instance, "org.telegram.desktop.desktop", "ibus");
+        tg.setCapabilityFlags(CapabilityFlags{CapabilityFlag::Preedit, CapabilityFlag::FormattedPreedit, CapabilityFlag::SurroundingText});
         Field brave(instance, "brave-browser.desktop", "ibus");
         brave.setCapabilityFlags(CapabilityFlags{CapabilityFlag::Preedit, CapabilityFlag::FormattedPreedit, CapabilityFlag::SurroundingText});
-        // Do not sync surroundingText after each key to simulate GNOME Shell ibus lag.
-        for (char c : std::string("booot")) {
-            KeyEvent ev(&brave, Key(static_cast<KeySym>(c)), false);
-            engine->keyEvent(entry, ev);
-            check(ev.accepted(), "brave ibus accepts key");
-        }
-        check(brave.line == "boot" && brave.deletions == 0 && brave.presses > 0, "Auto avoids ibus deleteSurroundingText in Brave: " + brave.line);
-        // Transient FocusOut -> FocusIn right after BackSpace replacement (Gemini empty contenteditable).
         Field gemini(instance, "brave-browser.desktop", "ibus");
         gemini.setCapabilityFlags(CapabilityFlags{CapabilityFlag::Preedit, CapabilityFlag::FormattedPreedit, CapabilityFlag::SurroundingText});
-        for (char c : std::string("ow")) {
-            KeyEvent ev(&gemini, Key(static_cast<KeySym>(c)), false);
-            engine->keyEvent(entry, ev);
-            check(ev.accepted(), "gemini ow accepts key");
-        }
-        check(gemini.line == "ơ", "gemini ow composes ơ: " + gemini.line);
-        InputContextEvent resetEv(&gemini, EventType::InputContextReset);
-        InputContextEvent focusOut(&gemini, EventType::InputContextFocusOut);
-        InputContextEvent focusIn(&gemini, EventType::InputContextFocusIn);
-        engine->reset(entry, resetEv);
-        engine->deactivate(entry, focusOut);
-        engine->activate(entry, focusIn);
-        engine->reset(entry, resetEv);
-        {
-            KeyEvent ev(&gemini, Key(FcitxKey_r), false);
-            engine->keyEvent(entry, ev);
-            check(ev.accepted(), "gemini r accepts key after focus bounce");
-        }
-        check(gemini.line == "ở", "gemini owr survives transient focus bounce: " + gemini.line);
-        // Real IM switch must still clear the active word.
         Field geminiSwitch(instance, "brave-browser.desktop", "ibus");
         geminiSwitch.setCapabilityFlags(CapabilityFlags{CapabilityFlag::Preedit, CapabilityFlag::FormattedPreedit, CapabilityFlag::SurroundingText});
-        for (char c : std::string("ow")) {
-            KeyEvent ev(&geminiSwitch, Key(static_cast<KeySym>(c)), false);
-            engine->keyEvent(entry, ev);
-        }
-        InputContextEvent switchOut(&geminiSwitch, EventType::InputContextSwitchInputMethod);
-        engine->deactivate(entry, switchOut);
-        engine->activate(entry, focusIn);
-        {
-            KeyEvent ev(&geminiSwitch, Key(FcitxKey_r), false);
-            engine->keyEvent(entry, ev);
-        }
-        check(geminiSwitch.line == "ơr", "IM switch clears active word: " + geminiSwitch.line);
-        // Delayed FocusIn (>150ms) represents real focus loss and must clear the active word.
         Field geminiDelayed(instance, "brave-browser.desktop", "ibus");
         geminiDelayed.setCapabilityFlags(CapabilityFlags{CapabilityFlag::Preedit, CapabilityFlag::FormattedPreedit, CapabilityFlag::SurroundingText});
-        for (char c : std::string("ow")) {
-            KeyEvent ev(&geminiDelayed, Key(static_cast<KeySym>(c)), false);
-            engine->keyEvent(entry, ev);
-        }
-        InputContextEvent delayedOut(&geminiDelayed, EventType::InputContextFocusOut);
-        InputContextEvent delayedIn(&geminiDelayed, EventType::InputContextFocusIn);
-        engine->deactivate(entry, delayedOut);
-        std::this_thread::sleep_for(std::chrono::milliseconds(160));
-        engine->activate(entry, delayedIn);
-        {
-            KeyEvent ev(&geminiDelayed, Key(FcitxKey_r), false);
-            engine->keyEvent(entry, ev);
-        }
-        check(geminiDelayed.line == "ơr", "delayed FocusIn clears active word: " + geminiDelayed.line);
-        // Line History Stack in Backspace mode (Brave ibus): backspace across space restores previous word.
         Field braveHist(instance, "brave-browser.desktop", "ibus");
         braveHist.setCapabilityFlags(CapabilityFlags{CapabilityFlag::Preedit, CapabilityFlag::FormattedPreedit, CapabilityFlag::SurroundingText});
-        auto typeBrave = [&](const std::string& keys) {
-            for (char c : keys) {
-                KeyEvent ev(&braveHist, Key(static_cast<KeySym>(c)), false);
-                engine->keyEvent(entry, ev);
-                if (!ev.accepted())
-                    braveHist.line += c;
-            }
+        int tgCommitsBefore = 0;
+        std::vector<std::function<void()>> steps = {
+            // Step 0: Telegram huyfnh (deferred commit + rapid follow-up batching).
+            [&]() {
+                for (char c : std::string("huyf")) {
+                    KeyEvent ev(&tg, Key(static_cast<KeySym>(c)), false);
+                    engine->keyEvent(entry, ev);
+                    check(ev.accepted(), "telegram ibus accepts key");
+                }
+                check(tg.presses == 2 && tg.line == "h", "ibus defers commit after BackSpace: " + tg.line);
+                tgCommitsBefore = tg.commits;
+                for (char c : std::string("nh")) {
+                    KeyEvent ev(&tg, Key(static_cast<KeySym>(c)), false);
+                    engine->keyEvent(entry, ev);
+                    check(ev.accepted(), "telegram rapid follow-up key accepted");
+                }
+                check(tg.presses == 2 && tg.commits == tgCommitsBefore, "rapid edits batch into pendingCommit without extra BackSpaces");
+            },
+            // Step 1: Verify huyfnh committed atomically, then test huynhf + tieesn + Return.
+            [&]() {
+                check(tg.line == "huỳnh" && tg.commits == tgCommitsBefore + 1, "telegram huyfnh commits atomically: " + tg.line);
+                tg.line.clear();
+                {
+                    KeyEvent ret(&tg, Key(FcitxKey_Return), false);
+                    engine->keyEvent(entry, ret);
+                }
+                for (char c : std::string("huynhf tieesn")) {
+                    KeyEvent ev(&tg, Key(static_cast<KeySym>(c)), false);
+                    engine->keyEvent(entry, ev);
+                    if (!ev.accepted())
+                        tg.line += c;
+                }
+                {
+                    KeyEvent ret(&tg, Key(FcitxKey_Return), false);
+                    engine->keyEvent(entry, ret);
+                    check(ret.accepted(), "Return queued behind pending ibus commit");
+                }
+                check(tg.forwardedOther.empty(), "Return must not fire before pending commit flushes");
+            },
+            // Step 2: Verify huynhf tieesn + Return, then test BackSpace during deferred window.
+            [&]() {
+                check(tg.line == "huỳnh tiến\n" && tg.forwardedOther.size() == 1 && tg.forwardedOther[0] == FcitxKey_Return,
+                      "telegram huynhf tieesn + Return lands in order: " + tg.line);
+                tg.line.clear();
+                for (char c : std::string("tieengs ")) {
+                    KeyEvent ev(&tg, Key(static_cast<KeySym>(c)), false);
+                    engine->keyEvent(entry, ev);
+                    if (!ev.accepted())
+                        tg.line += c;
+                }
+                {
+                    KeyEvent bs1(&tg, Key(FcitxKey_BackSpace), false);
+                    engine->keyEvent(entry, bs1);
+                    check(bs1.accepted(), "BackSpace pops pending separator");
+                    KeyEvent bs2(&tg, Key(FcitxKey_BackSpace), false);
+                    engine->keyEvent(entry, bs2);
+                    check(bs2.accepted(), "BackSpace edits restored word inside pendingCommit");
+                }
+            },
+            // Step 3: Verify BackSpace during deferred window, then run Brave/Gemini ibus scenarios.
+            [&]() {
+                check(tg.line == "tiến", "BackSpace during deferred window preserves word: " + tg.line);
+                // Do not sync surroundingText after each key to simulate GNOME Shell ibus lag.
+                for (char c : std::string("booot")) {
+                    KeyEvent ev(&brave, Key(static_cast<KeySym>(c)), false);
+                    engine->keyEvent(entry, ev);
+                    check(ev.accepted(), "brave ibus accepts key");
+                }
+                // Transient FocusOut -> FocusIn right after BackSpace replacement (Gemini empty contenteditable).
+                for (char c : std::string("ow")) {
+                    KeyEvent ev(&gemini, Key(static_cast<KeySym>(c)), false);
+                    engine->keyEvent(entry, ev);
+                    check(ev.accepted(), "gemini ow accepts key");
+                }
+                InputContextEvent resetEv(&gemini, EventType::InputContextReset);
+                InputContextEvent focusOut(&gemini, EventType::InputContextFocusOut);
+                InputContextEvent focusIn(&gemini, EventType::InputContextFocusIn);
+                engine->reset(entry, resetEv);
+                engine->deactivate(entry, focusOut);
+                engine->activate(entry, focusIn);
+                engine->reset(entry, resetEv);
+                {
+                    KeyEvent ev(&gemini, Key(FcitxKey_r), false);
+                    engine->keyEvent(entry, ev);
+                    check(ev.accepted(), "gemini r accepts key after focus bounce");
+                }
+                // Real IM switch must still clear the active word.
+                for (char c : std::string("ow")) {
+                    KeyEvent ev(&geminiSwitch, Key(static_cast<KeySym>(c)), false);
+                    engine->keyEvent(entry, ev);
+                }
+                InputContextEvent switchOut(&geminiSwitch, EventType::InputContextSwitchInputMethod);
+                InputContextEvent switchIn(&geminiSwitch, EventType::InputContextFocusIn);
+                engine->deactivate(entry, switchOut);
+                engine->activate(entry, switchIn);
+                {
+                    KeyEvent ev(&geminiSwitch, Key(FcitxKey_r), false);
+                    engine->keyEvent(entry, ev);
+                }
+                // Delayed FocusIn (>150ms) setup.
+                for (char c : std::string("ow")) {
+                    KeyEvent ev(&geminiDelayed, Key(static_cast<KeySym>(c)), false);
+                    engine->keyEvent(entry, ev);
+                }
+                // Line History Stack in Backspace mode (Brave ibus).
+                for (char c : std::string("xin chao ")) {
+                    KeyEvent ev(&braveHist, Key(static_cast<KeySym>(c)), false);
+                    engine->keyEvent(entry, ev);
+                    if (!ev.accepted())
+                        braveHist.line += c;
+                }
+                {
+                    KeyEvent bs(&braveHist, Key(FcitxKey_BackSpace), false);
+                    engine->keyEvent(entry, bs);
+                    check(!bs.accepted(), "backspace deletes separator natively in Backspace mode");
+                    braveHist.line.pop_back();
+                }
+                {
+                    KeyEvent ev(&braveHist, Key(FcitxKey_f), false);
+                    engine->keyEvent(entry, ev);
+                }
+            },
+            // Step 4: Verify Brave/Gemini/History results and delayed FocusIn.
+            [&]() {
+                check(brave.line == "boot" && brave.deletions == 0 && brave.presses > 0, "Auto avoids ibus deleteSurroundingText in Brave: " + brave.line);
+                check(gemini.line == "ở", "gemini owr survives transient focus bounce: " + gemini.line);
+                check(geminiSwitch.line == "ơr", "IM switch clears active word: " + geminiSwitch.line);
+                check(braveHist.line == "xin chào", "Backspace mode restores previous word from history: " + braveHist.line);
+                InputContextEvent delayedOut(&geminiDelayed, EventType::InputContextFocusOut);
+                InputContextEvent delayedIn(&geminiDelayed, EventType::InputContextFocusIn);
+                engine->deactivate(entry, delayedOut);
+                std::this_thread::sleep_for(std::chrono::milliseconds(160));
+                engine->activate(entry, delayedIn);
+                {
+                    KeyEvent ev(&geminiDelayed, Key(FcitxKey_r), false);
+                    engine->keyEvent(entry, ev);
+                }
+                check(geminiDelayed.line == "ơr", "delayed FocusIn clears active word: " + geminiDelayed.line);
+            },
         };
-        typeBrave("xin chao ");
-        {
-            KeyEvent bs(&braveHist, Key(FcitxKey_BackSpace), false);
-            engine->keyEvent(entry, bs);
-            check(!bs.accepted(), "backspace deletes separator natively in Backspace mode");
-            braveHist.line.pop_back();
-        }
-        typeBrave("f");
-        check(braveHist.line == "xin chào", "Backspace mode restores previous word from history: " + braveHist.line);
+        size_t idx = 0;
+        std::unique_ptr<EventSourceTime> driver;
+        std::function<void()> next;
+        next = [&]() {
+            if (idx >= steps.size()) {
+                instance.eventLoop().exit();
+                return;
+            }
+            steps[idx++]();
+            if (idx >= steps.size()) {
+                instance.eventLoop().exit();
+                return;
+            }
+            driver = instance.eventLoop().addTimeEvent(
+                CLOCK_MONOTONIC, now(CLOCK_MONOTONIC) + 55000, 1000,
+                [&](EventSourceTime*, uint64_t) {
+                    next();
+                    return false;
+                });
+        };
+        next();
+        instance.eventLoop().exec();
     }
     // Line History Stack in SurroundingText mode: multi-word backspace, Esc raw restore, Ctrl+Backspace sync, cursor safety.
     {
