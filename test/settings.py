@@ -22,11 +22,15 @@ for mode in (1, 2, 3, 0):
 assert set(read()) == {*DEFAULTS, "Shortcuts", "Applications"}
 shortcuts = {"0": {"Key": "ko", "Value": "không"}}
 apps = {"0": {"Key": "editor", "Value": "Preedit"}}
-write({**DEFAULTS, "VNI": True, "AutoRestore": False, "CtrlBackspace": False, "CommitOnReset": False, "Shortcuts": shortcuts, "Applications": apps})
+write({**DEFAULTS, "VNI": True, "AutoRestore": False, "CommitOnReset": False,
+       "WordBreakKey": "Shift_R", "DeleteWordKey": "Alt+BackSpace", "RestoreKey": "",
+       "ToggleMacroKey": "Control+Alt+m", "ToggleMethodKey": "Control+Alt+v",
+       "Shortcuts": shortcuts, "Applications": apps})
 api.ReloadAddonConfig("photon-vnkey")
 result = read()
-assert result["VNI"] == "True" and result["AutoRestore"] == "False"
-assert result["CtrlBackspace"] == "False" and result["CommitOnReset"] == "False"
+assert result["VNI"] == "True" and result["AutoRestore"] == "False" and result["CommitOnReset"] == "False"
+assert result["WordBreakKey"] == "Shift_R" and result["DeleteWordKey"] == "Alt+BackSpace"
+assert result["RestoreKey"] == "" and result["ToggleMacroKey"] == "Control+Alt+m" and result["ToggleMethodKey"] == "Control+Alt+v"
 assert rows(result["Shortcuts"]) == [("ko", "không")]
 assert rows(result["Applications"]) == [("editor", "Preedit")]
 write({**DEFAULTS, "Shortcuts": {}, "Applications": {}})

@@ -5,16 +5,71 @@ import dbus
 import gi
 
 gi.require_version("Gtk", "4.0")
+gi.require_version("Gdk", "4.0")
 gi.require_version("Adw", "1")
-from gi.repository import Adw, Gtk
+from gi.repository import Adw, Gdk, Gtk
 
 URI = "fcitx://config/addon/photon-vnkey"
 MODES = ["Tự động", "SurroundingText", "Backspace", "Preedit"]
 MODE_KEYS = ("Auto", "Direct", "Backspace", "Preedit")
 DEFAULTS = dict(VNI=False, TypingMode=0, FreeMarking=True, ModernStyle=True,
-                BackspaceRemovesTone=False, WMode=1, Brackets=False, RestoreRaw=True,
-                AutoRestore=True, CtrlBackspace=True, CommitOnReset=True,
+                BackspaceRemovesTone=False, WMode=1, Brackets=False,
+                AutoRestore=True, CommitOnReset=True,
+                WordBreakKey="Control_L", DeleteWordKey="Control+BackSpace",
+                RestoreKey="Escape", ToggleMacroKey="", ToggleMethodKey="",
                 MacrosEnabled=False, CaseSensitive=True)
+HOTKEYS = [
+    ("WordBreakKey", "Ngắt từ", "Kết thúc từ đang soạn, giữ nguyên chữ"),
+    ("DeleteWordKey", "Xóa từ đang soạn", "Xóa nhanh từ đang gõ hoặc từ liền trước"),
+    ("RestoreKey", "Khôi phục phím gốc / EN↔VI", "Chuyển đổi giữa chữ tiếng Việt và phím gốc"),
+    ("ToggleMacroKey", "Bật/tắt gõ tắt nhanh", "Bật hoặc tắt bảng gõ tắt"),
+    ("ToggleMethodKey", "Đổi nhanh Telex ↔ VNI", "Chuyển đổi kiểu gõ Telex và VNI"),
+]
+MODIFIER_KEYVALS = {
+    Gdk.KEY_Control_L, Gdk.KEY_Control_R,
+    Gdk.KEY_Shift_L, Gdk.KEY_Shift_R,
+    Gdk.KEY_Alt_L, Gdk.KEY_Alt_R,
+    Gdk.KEY_Super_L, Gdk.KEY_Super_R,
+    Gdk.KEY_Meta_L, Gdk.KEY_Meta_R,
+}
+KEY_LABELS = {
+    "Control_L": "Ctrl trái",
+    "Control_R": "Ctrl phải",
+    "Shift_L": "Shift trái",
+    "Shift_R": "Shift phải",
+    "Alt_L": "Alt trái",
+    "Alt_R": "Alt phải",
+    "Super_L": "Super trái",
+    "Super_R": "Super phải",
+    "Escape": "Esc",
+}
+
+
+def format_key(spec):
+    if not spec:
+        return "Tắt"
+    if spec in KEY_LABELS:
+        return KEY_LABELS[spec]
+    return spec.replace("Control+", "Ctrl+").replace("Escape", "Esc")
+
+
+def build_key_spec(keyval, state):
+    name = Gdk.keyval_name(keyval)
+    if not name:
+        return ""
+    if keyval in MODIFIER_KEYVALS:
+        return name
+    parts = []
+    if state & Gdk.ModifierType.CONTROL_MASK:
+        parts.append("Control")
+    if state & Gdk.ModifierType.ALT_MASK:
+        parts.append("Alt")
+    if state & Gdk.ModifierType.SUPER_MASK:
+        parts.append("Super")
+    if (state & Gdk.ModifierType.SHIFT_MASK) and (parts or len(name) > 1):
+        parts.append("Shift")
+    parts.append(name)
+    return "+".join(parts)
 
 
 def controller():
@@ -44,52 +99,149 @@ def button(icon, tooltip, callback):
     return widget
 
 
-def group(page):
-    section = Adw.PreferencesGroup()
+def group(page, title=""):
+    section = Adw.PreferencesGroup(title=title)
     page.add(section)
     return section
 
 
 class Window(Adw.ApplicationWindow):
     def __init__(self, app, data):
-        super().__init__(application=app, title="Photon VNKey", default_width=420, default_height=430)
+        super().__init__(application=app, title="Photon VNKey", default_width=600, default_height=500)
         self.set_icon_name("local.photon.VNKey.Settings")
         self.overlay = Adw.ToastOverlay()
         self.view = Adw.NavigationView()
         self.overlay.set_child(self.view)
         self.set_content(self.overlay)
         self.controls = {}
+        self.hotkeys = {}
+        self.hotkey_buttons = {}
+        self.recording_key = None
+        self.pending_mod = None
         self.tables = {k: rows(data.get(k)) for k in ("Shortcuts", "Applications")}
         self.initial = data
-        page, header, content = self.page("Photon VNKey")
+
+        key_ctrl = Gtk.EventControllerKey()
+        key_ctrl.set_propagation_phase(Gtk.PropagationPhase.CAPTURE)
+        key_ctrl.connect("key-pressed", self.on_key_pressed)
+        key_ctrl.connect("key-released", self.on_key_released)
+        self.add_controller(key_ctrl)
+
+        stack = Adw.ViewStack()
+        general = Adw.PreferencesPage()
+        typing = Adw.PreferencesPage()
+        hotkeys_page = Adw.PreferencesPage()
+        stack.add_titled_with_icon(general, "general", "Chung", "preferences-system-symbolic")
+        stack.add_titled_with_icon(typing, "typing", "Tùy chọn gõ", "input-keyboard-symbolic")
+        stack.add_titled_with_icon(hotkeys_page, "hotkeys", "Phím tắt", "preferences-desktop-keyboard-shortcuts-symbolic")
+
+        header = Adw.HeaderBar(title_widget=Adw.ViewSwitcher(stack=stack, policy=Adw.ViewSwitcherPolicy.WIDE))
         header.pack_start(button("edit-undo-symbolic", "Đặt lại tùy chọn", self.reset))
         save = Gtk.Button(label="Lưu", css_classes=["suggested-action"])
         save.connect("clicked", self.save)
         header.pack_end(save)
-        basic = group(content)
+
+        toolbar = Adw.ToolbarView(content=stack)
+        toolbar.add_top_bar(header)
+        page = Adw.NavigationPage(title="Photon VNKey", child=toolbar)
+
+        basic = group(general)
         self.option(basic, "VNI", "Kiểu gõ", ["Telex", "VNI"])
-        self.option(basic, "TypingMode", "Chế độ", MODES)
-        advanced = Adw.ExpanderRow(title="Quy tắc gõ")
-        basic.add(advanced)
-        self.option(advanced, "FreeMarking", "Bỏ dấu tự do")
-        self.option(advanced, "ModernStyle", "Dấu kiểu mới")
-        self.option(advanced, "BackspaceRemovesTone", "Backspace xóa dấu trước")
-        self.option(advanced, "RestoreRaw", "Esc khôi phục phím gốc")
-        self.option(advanced, "AutoRestore", "Tự khôi phục từ tiếng Anh")
-        self.option(advanced, "CtrlBackspace", "Ctrl+Backspace xóa từ đang soạn")
-        self.option(advanced, "CommitOnReset", "Giữ chữ Preedit khi bấm chuột")
-        self.option(advanced, "WMode", "W → ư", ["Tắt", "Trừ đầu từ", "Luôn bật"])
-        self.option(advanced, "Brackets", "[ ] → ơ ư")
-        self.controls["VNI"].connect("notify::selected", self.toggle_telex)
-        self.toggle_telex()
-        actions = group(content)
+        self.option(basic, "TypingMode", "Chế độ gõ", MODES)
+
+        actions = group(general)
         self.option(actions, "MacrosEnabled", "Gõ tắt")
         for key, title in [("Shortcuts", "Bảng gõ tắt"), ("Applications", "Theo ứng dụng")]:
             row = Adw.ActionRow(title=title, activatable=True)
             row.add_suffix(Gtk.Image(icon_name="go-next-symbolic"))
             row.connect("activated", lambda _, k=key, t=title: self.edit(k, t))
             actions.add(row)
+
+        marking = group(typing, "Quy tắc bỏ dấu")
+        self.option(marking, "FreeMarking", "Bỏ dấu tự do")
+        self.option(marking, "ModernStyle", "Dấu kiểu mới")
+        self.option(marking, "WMode", "W → ư", ["Tắt", "Trừ đầu từ", "Luôn bật"])
+        self.option(marking, "Brackets", "[ ] → ơ ư")
+
+        editing = group(typing, "Xóa &amp; khôi phục")
+        self.option(editing, "BackspaceRemovesTone", "Backspace xóa dấu trước")
+        self.option(editing, "AutoRestore", "Tự khôi phục từ tiếng Anh")
+        self.option(editing, "CommitOnReset", "Giữ chữ Preedit khi bấm chuột")
+
+        hotkey_group = group(hotkeys_page, "Phím tắt điều khiển")
+        hotkey_group.set_description("Bấm vào nút phím tắt rồi nhấn phím hoặc tổ hợp phím mới để gán.")
+        for key, title, subtitle in HOTKEYS:
+            self.add_hotkey_row(hotkey_group, key, title, subtitle)
+
+        self.controls["VNI"].connect("notify::selected", self.toggle_telex)
+        self.toggle_telex()
         self.view.add(page)
+
+    def add_hotkey_row(self, parent, key, title, subtitle):
+        value = str(self.initial.get(key, DEFAULTS[key]))
+        self.hotkeys[key] = value
+        row = Adw.ActionRow(title=title, subtitle=subtitle, activatable=True)
+        pill = Gtk.Button(label=format_key(value), valign=Gtk.Align.CENTER)
+        pill.connect("clicked", lambda _, k=key: self.toggle_record(k))
+        row.connect("activated", lambda _, k=key: self.toggle_record(k))
+        clear_btn = button("edit-clear-symbolic", "Tắt phím tắt", lambda _, k=key: self.set_hotkey(k, ""))
+        clear_btn.add_css_class("flat")
+        default_btn = button("edit-undo-symbolic", "Về mặc định", lambda _, k=key: self.set_hotkey(k, DEFAULTS[key]))
+        default_btn.add_css_class("flat")
+        row.add_suffix(pill)
+        row.add_suffix(clear_btn)
+        row.add_suffix(default_btn)
+        parent.add(row)
+        self.hotkey_buttons[key] = pill
+
+    def toggle_record(self, key):
+        previous = self.recording_key
+        self.pending_mod = None
+        if previous == key:
+            self.recording_key = None
+            self.refresh_hotkey_button(key)
+            return
+        self.recording_key = key
+        if previous:
+            self.refresh_hotkey_button(previous)
+        self.refresh_hotkey_button(key)
+
+    def set_hotkey(self, key, spec):
+        if self.recording_key == key:
+            self.recording_key = None
+            self.pending_mod = None
+        self.hotkeys[key] = spec
+        self.refresh_hotkey_button(key)
+
+    def refresh_hotkey_button(self, key):
+        btn = self.hotkey_buttons[key]
+        if self.recording_key == key:
+            btn.set_label("Nhấn phím…")
+            btn.add_css_class("suggested-action")
+        else:
+            btn.set_label(format_key(self.hotkeys[key]))
+            btn.remove_css_class("suggested-action")
+
+    def on_key_pressed(self, _ctrl, keyval, _keycode, state):
+        if not self.recording_key:
+            return False
+        if keyval in MODIFIER_KEYVALS:
+            self.pending_mod = keyval
+            return True
+        self.pending_mod = None
+        spec = build_key_spec(keyval, state)
+        if spec:
+            self.set_hotkey(self.recording_key, spec)
+        return True
+
+    def on_key_released(self, _ctrl, keyval, _keycode, _state):
+        if not self.recording_key or self.pending_mod != keyval:
+            return False
+        self.pending_mod = None
+        spec = build_key_spec(keyval, Gdk.ModifierType(0))
+        if spec:
+            self.set_hotkey(self.recording_key, spec)
+        return True
 
     def page(self, title):
         header = Adw.HeaderBar()
@@ -122,8 +274,12 @@ class Window(Adw.ApplicationWindow):
 
     def reset(self, *_):
         self.initial = DEFAULTS.copy()
+        self.recording_key = None
+        self.pending_mod = None
         for key, row in self.controls.items():
             self.set_value(row, DEFAULTS[key])
+        for key in self.hotkeys:
+            self.set_hotkey(key, DEFAULTS[key])
         self.toast("Đã đặt lại tùy chọn. Bảng gõ tắt và ứng dụng được giữ nguyên.")
 
     def toast(self, text):
@@ -188,6 +344,8 @@ class Window(Adw.ApplicationWindow):
                 result[key] = row.get_selected() if key in ("WMode", "TypingMode") else bool(row.get_selected())
             else:
                 result[key] = row.get_active()
+        for key, spec in self.hotkeys.items():
+            result[key] = spec
         for key, table in self.tables.items():
             result[key] = {i: {"Key": k, "Value": v} for i, (k, v) in enumerate(table)}
         try:

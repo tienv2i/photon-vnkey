@@ -224,6 +224,14 @@ int main() {
         geminiDelayed.setCapabilityFlags(CapabilityFlags{CapabilityFlag::Preedit, CapabilityFlag::FormattedPreedit, CapabilityFlag::SurroundingText});
         Field braveHist(instance, "brave-browser.desktop", "ibus");
         braveHist.setCapabilityFlags(CapabilityFlags{CapabilityFlag::Preedit, CapabilityFlag::FormattedPreedit, CapabilityFlag::SurroundingText});
+        Field draftJs(instance, "brave-browser.desktop", "ibus");
+        draftJs.setCapabilityFlags(CapabilityFlags{CapabilityFlag::Preedit, CapabilityFlag::FormattedPreedit, CapabilityFlag::SurroundingText});
+        Field omnibox(instance, "brave-browser.desktop", "ibus");
+        omnibox.setCapabilityFlags(CapabilityFlags{CapabilityFlag::Preedit, CapabilityFlag::FormattedPreedit, CapabilityFlag::SurroundingText, CapabilityFlag::Url});
+        Field gdocs(instance, "firefox", "dbus");
+        gdocs.setCapabilityFlags(CapabilityFlags{CapabilityFlag::Preedit, CapabilityFlag::FormattedPreedit, CapabilityFlag::SurroundingText, CapabilityFlag::KeyEventOrderFix});
+        Field fbSearch(instance, "firefox", "dbus");
+        fbSearch.setCapabilityFlags(CapabilityFlags{CapabilityFlag::Preedit, CapabilityFlag::FormattedPreedit, CapabilityFlag::SurroundingText, CapabilityFlag::KeyEventOrderFix});
         int tgCommitsBefore = 0;
         std::vector<std::function<void()>> steps = {
             // Step 0: Telegram huyfnh (deferred commit + rapid follow-up batching).
@@ -345,13 +353,91 @@ int main() {
                     KeyEvent ev(&braveHist, Key(FcitxKey_f), false);
                     engine->keyEvent(entry, ev);
                 }
+                // Draft.js / Pinterest comment box toggles text-input-v3 (reset + FocusOut + FocusIn) after every commit.
+                InputContextEvent draftReset(&draftJs, EventType::InputContextReset);
+                InputContextEvent draftOut(&draftJs, EventType::InputContextFocusOut);
+                InputContextEvent draftIn(&draftJs, EventType::InputContextFocusIn);
+                for (char c : std::string("huyfnh")) {
+                    KeyEvent ev(&draftJs, Key(static_cast<KeySym>(c)), false);
+                    engine->keyEvent(entry, ev);
+                    engine->reset(entry, draftReset);
+                    engine->deactivate(entry, draftOut);
+                    engine->activate(entry, draftIn);
+                }
+                // Chromium Omnibox inline autocomplete: selected suffix after cursor needs +1 BackSpace.
+                for (char c : std::string("tie")) {
+                    KeyEvent ev(&omnibox, Key(static_cast<KeySym>(c)), false);
+                    engine->keyEvent(entry, ev);
+                }
+                // Simulate Chromium selecting autocomplete suffix "nganh.com" after "tie".
+                omnibox.line = "tienganh.com";
+                omnibox.surroundingText().setText(omnibox.line, 3, 12);
+                {
+                    KeyEvent ev(&omnibox, Key(FcitxKey_e), false);
+                    engine->keyEvent(entry, ev);
+                    check(ev.accepted(), "omnibox e accepted");
+                }
+                // 2 BackSpaces must be sent: 1 to clear selection + 1 to erase 'e'.
+                check(omnibox.presses == 2, "omnibox sends +1 BackSpace for autocomplete selection");
+                // Simulate the 1st BackSpace clearing the selected suffix and the 2nd erasing 'e'.
+                omnibox.line = "ti";
+                omnibox.surroundingText().setText(omnibox.line, 2, 2);
+                // Pressing BackSpace on "com" with selected autocomplete "/abcde" clears only the suggestion, not 'm'.
+                {
+                    Field urlBs(instance, "brave-browser.desktop", "ibus");
+                    urlBs.setCapabilityFlags(CapabilityFlags{CapabilityFlag::Preedit, CapabilityFlag::FormattedPreedit, CapabilityFlag::SurroundingText, CapabilityFlag::Url});
+                    for (char c : std::string("com")) {
+                        KeyEvent ev(&urlBs, Key(static_cast<KeySym>(c)), false);
+                        engine->keyEvent(entry, ev);
+                    }
+                    urlBs.line = "com/abcde";
+                    urlBs.surroundingText().setText(urlBs.line, 3, 9);
+                    KeyEvent bs1(&urlBs, Key(FcitxKey_BackSpace), false);
+                    engine->keyEvent(entry, bs1);
+                    check(!bs1.accepted(), "1st BackSpace passes through to clear autocomplete selection");
+                    urlBs.line = "com";
+                    urlBs.surroundingText().setText(urlBs.line, 3, 3);
+                    KeyEvent bs2(&urlBs, Key(FcitxKey_BackSpace), false);
+                    engine->keyEvent(entry, bs2);
+                    check(bs2.accepted() && urlBs.line == "co", "2nd BackSpace erases 'm' after autocomplete cleared: " + urlBs.line);
+                }
+                // Canvas editor (Google Docs on Firefox dbus): blank surroundingText + reset + deferred dbus commit.
+                InputContextEvent gdocsReset(&gdocs, EventType::InputContextReset);
+                for (char c : std::string("huyfnh")) {
+                    KeyEvent ev(&gdocs, Key(static_cast<KeySym>(c)), false);
+                    engine->keyEvent(entry, ev);
+                    check(ev.accepted(), "gdocs accepts key");
+                    gdocs.surroundingText().setText("\xe2\x80\x8b", 1, 1);
+                    engine->reset(entry, gdocsReset);
+                }
+                // Facebook search box on Firefox dbus: temporarily drops SurroundingText flag with stale text after huyf.
+                for (char c : std::string("huy")) {
+                    KeyEvent ev(&fbSearch, Key(static_cast<KeySym>(c)), false);
+                    engine->keyEvent(entry, ev);
+                    fbSearch.sync();
+                }
+                {
+                    KeyEvent ev(&fbSearch, Key(FcitxKey_f), false);
+                    engine->keyEvent(entry, ev);
+                }
+                // Firefox drops SurroundingText capability while surroundingText still holds stale "huy".
+                fbSearch.setCapabilityFlags(CapabilityFlags{CapabilityFlag::Preedit, CapabilityFlag::FormattedPreedit, CapabilityFlag::KeyEventOrderFix});
+                for (char c : std::string("nh")) {
+                    KeyEvent ev(&fbSearch, Key(static_cast<KeySym>(c)), false);
+                    engine->keyEvent(entry, ev);
+                }
             },
-            // Step 4: Verify Brave/Gemini/History results and delayed FocusIn.
+            // Step 4: Verify Brave/Gemini/History/Draft.js/Omnibox/Google Docs/FB Search results and delayed FocusIn.
             [&]() {
                 check(brave.line == "boot" && brave.deletions == 0 && brave.presses > 0, "Auto avoids ibus deleteSurroundingText in Brave: " + brave.line);
                 check(gemini.line == "ở", "gemini owr survives transient focus bounce: " + gemini.line);
                 check(geminiSwitch.line == "ơr", "IM switch clears active word: " + geminiSwitch.line);
                 check(braveHist.line == "xin chào", "Backspace mode restores previous word from history: " + braveHist.line);
+                check(draftJs.line == "huỳnh", "Draft.js per-commit reset preserves active word: " + draftJs.line);
+                check(omnibox.line == "tiê", "omnibox autocomplete does not duplicate vowel: " + omnibox.line);
+                check(gdocs.line == "huỳnh" && gdocs.deletions == 0 && gdocs.presses > 0,
+                      "canvas editor falls back to Backspace with deferred dbus commit: " + gdocs.line);
+                check(fbSearch.line == "huỳnh", "Firefox transient SurroundingText drop preserves active word: " + fbSearch.line);
                 InputContextEvent delayedOut(&geminiDelayed, EventType::InputContextFocusOut);
                 InputContextEvent delayedIn(&geminiDelayed, EventType::InputContextFocusIn);
                 engine->deactivate(entry, delayedOut);
@@ -539,6 +625,55 @@ int main() {
     check(field.line.ends_with("chào") && field.inputPanel().clientPreedit().empty(), "CommitOnReset=False drops preedit on reset");
     type("s ");
     check(field.line.ends_with("chàos "), "commit preedit");
+    // Custom shortcuts: Shift_R tap breaks word, Alt+BackSpace deletes word, F2 toggles raw, Ctrl+Alt+V toggles VNI, Ctrl+Alt+M toggles macro.
+    {
+        RawConfig custom;
+        custom.setValueByPath("TypingMode", "0");
+        custom.setValueByPath("WordBreakKey", "Shift_R");
+        custom.setValueByPath("DeleteWordKey", "Alt+BackSpace");
+        custom.setValueByPath("RestoreKey", "F2");
+        custom.setValueByPath("ToggleMethodKey", "Control+Alt+v");
+        custom.setValueByPath("ToggleMacroKey", "Control+Alt+m");
+        custom.setValueByPath("MacrosEnabled", "False");
+        custom.setValueByPath("Shortcuts/0/Key", "ko");
+        custom.setValueByPath("Shortcuts/0/Value", "không");
+        engine->setConfig(custom);
+        Field sc(instance, "notes");
+        auto skey = [&](KeySym sym, KeyStates states = KeyStates(), bool release = false) {
+            KeyEvent ev(&sc, Key(sym, states), release);
+            engine->keyEvent(entry, ev);
+            sc.sync();
+            return ev.accepted();
+        };
+        auto stype = [&](const std::string& s) {
+            for (char c : s) {
+                if (!skey(static_cast<KeySym>(c))) {
+                    sc.line += c;
+                    sc.sync();
+                }
+            }
+        };
+        // Shift_R tap breaks word instead of Control_L.
+        stype("tieen");
+        check(!skey(FcitxKey_Shift_R) && !skey(FcitxKey_Shift_R, KeyStates(), true), "Shift_R tap passes through");
+        stype("s ");
+        check(sc.line == "tiêns ", "custom WordBreakKey Shift_R breaks word: " + sc.line);
+        // F2 toggles raw instead of Escape.
+        stype("aw");
+        check(skey(FcitxKey_F2) && sc.line.ends_with("aw"), "custom RestoreKey F2 restores raw: " + sc.line);
+        check(skey(FcitxKey_F2) && sc.line.ends_with("ă"), "custom RestoreKey F2 toggles back: " + sc.line);
+        // Alt+BackSpace deletes active word.
+        check(skey(FcitxKey_BackSpace, KeyState::Alt) && sc.line == "tiêns ", "custom DeleteWordKey Alt+BackSpace erases active word: " + sc.line);
+        // Ctrl+Alt+V switches to VNI.
+        check(skey(FcitxKey_v, KeyStates{KeyState::Ctrl, KeyState::Alt}), "custom ToggleMethodKey accepted");
+        stype("Vie65t ");
+        check(sc.line.ends_with("Việt "), "custom ToggleMethodKey switches to VNI: " + sc.line);
+        check(skey(FcitxKey_v, KeyStates{KeyState::Ctrl, KeyState::Alt}), "custom ToggleMethodKey switches back to Telex");
+        // Ctrl+Alt+M enables macros.
+        check(skey(FcitxKey_m, KeyStates{KeyState::Ctrl, KeyState::Alt}), "custom ToggleMacroKey accepted");
+        stype("ko ");
+        check(sc.line.ends_with("không "), "custom ToggleMacroKey enables macros: " + sc.line);
+    }
     field.setCapabilityFlags(CapabilityFlag::Password);
     check(!key(FcitxKey_a),"password passthrough");
     std::filesystem::remove_all(root);
