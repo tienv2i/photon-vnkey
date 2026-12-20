@@ -19,5 +19,6 @@ cp -a %{_sourcedir}/stage/usr %{buildroot}/
 /usr/libexec/ibus-engine-photon-vnkey
 /usr/bin/ibus-photon-vnkey-settings
 /usr/share/ibus/component/photon-vnkey.xml
+/usr/share/applications/ibus-setup-photon-vnkey.desktop
 /usr/share/glib-2.0/schemas/local.photon.VNKey.IBus.gschema.xml
 /usr/share/icons/hicolor/scalable/apps/ibus-photon-vnkey.svg

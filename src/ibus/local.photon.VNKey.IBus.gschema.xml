@@ -1,6 +1,7 @@
 <schemalist>
   <schema id="local.photon.VNKey.IBus" path="/local/photon/vnkey/ibus/">
     <key name="vni" type="b"><default>false</default></key>
+    <key name="typing-mode" type="i"><range min="0" max="3"/><default>0</default></key>
     <key name="free-marking" type="b"><default>true</default></key>
     <key name="modern-style" type="b"><default>true</default></key>
     <key name="w-mode" type="i"><range min="0" max="2"/><default>1</default></key>
@@ -8,6 +9,14 @@
     <key name="backspace-removes-tone" type="b"><default>false</default></key>
     <key name="auto-restore" type="b"><default>true</default></key>
     <key name="commit-on-reset" type="b"><default>true</default></key>
-    <key name="direct" type="b"><default>false</default></key>
+    <key name="direct" type="b"><default>true</default></key>
+    <key name="word-break-key" type="s"><default>'Control_L'</default></key>
+    <key name="delete-word-key" type="s"><default>'Control+BackSpace'</default></key>
+    <key name="restore-key" type="s"><default>'Escape'</default></key>
+    <key name="toggle-macro-key" type="s"><default>''</default></key>
+    <key name="toggle-method-key" type="s"><default>''</default></key>
+    <key name="macros-enabled" type="b"><default>false</default></key>
+    <key name="case-sensitive" type="b"><default>true</default></key>
+    <key name="shortcuts" type="a(ss)"><default>[]</default></key>
   </schema>
 </schemalist>

@@ -10,11 +10,12 @@ import gi
 gi.require_version("Gtk", "4.0")
 gi.require_version("Gdk", "4.0")
 gi.require_version("Adw", "1")
-from gi.repository import Adw, Gdk, Gio, Gtk
+from gi.repository import Adw, Gdk, Gio, GLib, Gtk
 
 IBUS = Path(sys.argv[0]).name == "ibus-photon-vnkey-settings"
 IBUS_KEYS = {
     "VNI": "vni",
+    "TypingMode": "typing-mode",
     "FreeMarking": "free-marking",
     "ModernStyle": "modern-style",
     "WMode": "w-mode",
@@ -22,21 +23,48 @@ IBUS_KEYS = {
     "BackspaceRemovesTone": "backspace-removes-tone",
     "AutoRestore": "auto-restore",
     "CommitOnReset": "commit-on-reset",
-    "Direct": "direct",
+    "MacrosEnabled": "macros-enabled",
+    "CaseSensitive": "case-sensitive",
+    "WordBreakKey": "word-break-key",
+    "DeleteWordKey": "delete-word-key",
+    "RestoreKey": "restore-key",
+    "ToggleMacroKey": "toggle-macro-key",
+    "ToggleMethodKey": "toggle-method-key",
 }
 
 
 def ibus_config():
     settings = Gio.Settings.new("local.photon.VNKey.IBus")
-    return {key: settings.get_value(name).unpack() for key, name in IBUS_KEYS.items()}
+    data = {key: settings.get_value(name).unpack() for key, name in IBUS_KEYS.items()}
+    if not settings.get_boolean("direct") and data["TypingMode"] == 0:
+        data["TypingMode"] = 3
+    pairs = settings.get_value("shortcuts").unpack()
+    data["Shortcuts"] = {str(i): {"Key": k, "Value": v} for i, (k, v) in enumerate(pairs)}
+    return data
 
 
 def save_ibus(data):
     settings = Gio.Settings.new("local.photon.VNKey.IBus")
     settings.delay()
     for key, name in IBUS_KEYS.items():
-        setter = settings.set_int if key == "WMode" else settings.set_boolean
-        if not setter(name, data[key]):
+        if key not in data:
+            continue
+        if key in ("WMode", "TypingMode"):
+            ok = settings.set_int(name, int(data[key]))
+        elif key.endswith("Key"):
+            ok = settings.set_string(name, str(data[key]))
+        else:
+            ok = settings.set_boolean(name, bool(data[key]))
+        if not ok:
+            settings.revert()
+            return False
+    if "TypingMode" in data:
+        if not settings.set_boolean("direct", int(data["TypingMode"]) != 3):
+            settings.revert()
+            return False
+    if "Shortcuts" in data:
+        pairs = rows(data["Shortcuts"])
+        if not settings.set_value("shortcuts", GLib.Variant("a(ss)", pairs)):
             settings.revert()
             return False
     settings.apply()
@@ -53,8 +81,6 @@ DEFAULTS = {"VNI": False, "TypingMode": 0, "FreeMarking": True, "ModernStyle": T
                 "WordBreakKey": "Control_L", "DeleteWordKey": "Control+BackSpace",
                 "RestoreKey": "Escape", "ToggleMacroKey": "", "ToggleMethodKey": "",
                 "MacrosEnabled": False, "CaseSensitive": True}
-if IBUS:
-    DEFAULTS["Direct"] = False
 
 HOTKEYS = [
     ("WordBreakKey", "Ngắt từ", "Kết thúc từ đang soạn, giữ nguyên chữ"),
@@ -173,8 +199,7 @@ class Window(Adw.ApplicationWindow):
         hotkeys_page = Adw.PreferencesPage()
         stack.add_titled_with_icon(general, "general", "Chung", "preferences-system-symbolic")
         stack.add_titled_with_icon(typing, "typing", "Quy tắc", "input-keyboard-symbolic")
-        if not IBUS:
-            stack.add_titled_with_icon(hotkeys_page, "hotkeys", "Phím tắt", "preferences-desktop-keyboard-shortcuts-symbolic")
+        stack.add_titled_with_icon(hotkeys_page, "hotkeys", "Phím tắt", "preferences-desktop-keyboard-shortcuts-symbolic")
 
         header = Adw.HeaderBar(title_widget=Adw.ViewSwitcher(stack=stack, policy=Adw.ViewSwitcherPolicy.WIDE))
         header.pack_start(button("edit-undo-symbolic", "Đặt lại tùy chọn", self.reset))
@@ -188,20 +213,18 @@ class Window(Adw.ApplicationWindow):
 
         basic = group(general)
         self.option(basic, "VNI", "Kiểu gõ", ["Telex", "VNI"])
-        if IBUS:
-            self.option(basic, "Direct", "Gõ trực tiếp (SurroundingText)")
-            self.controls["Direct"].set_subtitle("Dùng Preedit nếu app xử lý phím bất đồng bộ hoặc không xác nhận nội dung. Chọn lại bộ gõ sau khi đổi.")
-            basic.set_description("Esc khôi phục phím gốc. Ctrl+Backspace xóa từ đang soạn.")
-        if not IBUS:
-            self.option(basic, "TypingMode", "Chế độ gõ", MODES)
+        self.option(basic, "TypingMode", "Chế độ gõ", MODES)
 
-            actions = group(general)
-            self.option(actions, "MacrosEnabled", "Gõ tắt")
-            for key, title in [("Shortcuts", "Bảng gõ tắt"), ("Applications", "Theo ứng dụng")]:
-                row = Adw.ActionRow(title=title, activatable=True)
-                row.add_suffix(Gtk.Image(icon_name="go-next-symbolic"))
-                row.connect("activated", lambda _, k=key, t=title: self.edit(k, t))
-                actions.add(row)
+        actions = group(general)
+        self.option(actions, "MacrosEnabled", "Gõ tắt")
+        action_rows = [("Shortcuts", "Bảng gõ tắt")]
+        if not IBUS:
+            action_rows.append(("Applications", "Theo ứng dụng"))
+        for key, title in action_rows:
+            row = Adw.ActionRow(title=title, activatable=True)
+            row.add_suffix(Gtk.Image(icon_name="go-next-symbolic"))
+            row.connect("activated", lambda _, k=key, t=title: self.edit(k, t))
+            actions.add(row)
 
         marking = group(typing, "Quy tắc bỏ dấu")
         self.option(marking, "FreeMarking", "Bỏ dấu tự do")
@@ -216,10 +239,10 @@ class Window(Adw.ApplicationWindow):
         if not IBUS:
             self.option(editing, "VimMode", "Chế độ Vim", ["Tắt", "Tự động (Terminal)", "Luôn bật"])
 
-            hotkey_group = group(hotkeys_page, "Phím tắt điều khiển")
-            hotkey_group.set_description("Bấm vào nút phím tắt rồi nhấn phím hoặc tổ hợp phím mới để gán.")
-            for key, title, subtitle in HOTKEYS:
-                self.add_hotkey_row(hotkey_group, key, title, subtitle)
+        hotkey_group = group(hotkeys_page, "Phím tắt điều khiển")
+        hotkey_group.set_description("Bấm vào nút phím tắt rồi nhấn phím hoặc tổ hợp phím mới để gán.")
+        for key, title, subtitle in HOTKEYS:
+            self.add_hotkey_row(hotkey_group, key, title, subtitle)
 
         self.controls["VNI"].connect("notify::selected", self.toggle_telex)
         self.toggle_telex()
@@ -328,10 +351,7 @@ class Window(Adw.ApplicationWindow):
             self.set_value(row, DEFAULTS[key])
         for key in self.hotkeys:
             self.set_hotkey(key, DEFAULTS[key])
-        if IBUS:
-            self.toast("Đã đặt lại tùy chọn.")
-            return
-        self.toast("Đã đặt lại tùy chọn. Bảng gõ tắt và ứng dụng được giữ nguyên.")
+        self.toast("Đã đặt lại tùy chọn. Bảng gõ tắt và ứng dụng được giữ nguyên." if not IBUS else "Đã đặt lại tùy chọn. Bảng gõ tắt được giữ nguyên.")
 
     def toast(self, text):
         self.overlay.add_toast(Adw.Toast(title=text))
@@ -395,16 +415,16 @@ class Window(Adw.ApplicationWindow):
                 result[key] = row.get_selected() if key in ("WMode", "TypingMode", "VimMode") else bool(row.get_selected())
             else:
                 result[key] = row.get_active()
+        for key, spec in self.hotkeys.items():
+            result[key] = spec
+        for key, table in self.tables.items():
+            result[key] = {i: {"Key": k, "Value": v} for i, (k, v) in enumerate(table)}
         if IBUS:
             if save_ibus(result):
                 self.close()
             else:
                 self.toast("Không lưu được cấu hình IBus.")
             return
-        for key, spec in self.hotkeys.items():
-            result[key] = spec
-        for key, table in self.tables.items():
-            result[key] = {i: {"Key": k, "Value": v} for i, (k, v) in enumerate(table)}
         try:
             controller().SetConfig(URI, pack(result))
         except dbus.DBusException:

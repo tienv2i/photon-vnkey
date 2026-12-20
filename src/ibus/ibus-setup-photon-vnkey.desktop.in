@@ -1,0 +1,10 @@
+[Desktop Entry]
+Name=Photon VNKey Settings
+Name[vi]=Cài đặt Photon VNKey
+Comment=Configure the Photon VNKey IBus input method
+Exec=@CMAKE_INSTALL_FULL_BINDIR@/ibus-photon-vnkey-settings
+Icon=ibus-photon-vnkey
+StartupWMClass=local.photon.VNKey.IBus.Settings
+Terminal=false
+Type=Application
+Categories=Settings;DesktopSettings;

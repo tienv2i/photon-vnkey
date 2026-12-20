@@ -14,7 +14,7 @@
       <language>vi</language>
       <license>GPL-3.0-or-later</license>
       <author>Photon VNKey contributors</author>
-      <layout>default</layout>
+      <layout>us</layout>
       <description>Vietnamese Telex and VNI</description>
       <symbol>Vi</symbol>
       <icon>@CMAKE_INSTALL_FULL_DATADIR@/icons/hicolor/scalable/apps/ibus-photon-vnkey.svg</icon>
