@@ -127,6 +127,6 @@ Nếu gặp lỗi, vui lòng [mở issue](https://github.com/tienv2i/photon-vnke
 
 ## Nguồn gốc và giấy phép
 
-Photon VNKey phát triển từ [Ngó Sen](https://github.com/ngosen/ngosen/tree/0491fe89295bfa944f716b68cb8cb03888e149d7) và sử dụng [Bamboo Core](https://github.com/ngosen/bamboo_core/tree/c6f9bd7c0186f938a67e7a3263befe1f18cae8bf). Cảm ơn các tác giả và cộng đồng đóng góp.
+Photon VNKey phát triển từ [Ngó Sen](https://github.com/ngosen/ngosen) (`0491fe89`) và sử dụng [Bamboo Core](https://github.com/ngosen/bamboo_core) (`c6f9bd7c`). Cảm ơn các tác giả và cộng đồng đóng góp.
 
-Plugin dùng [GPL-3.0-or-later](LICENSE), phần tích hợp Rust dùng [LGPL-2.1-or-later](LICENSES/LGPL-2.1-or-later.txt). Các phụ thuộc đi kèm giữ giấy phép riêng.
+Plugin phát hành theo [GPL-3.0-or-later](LICENSE), phần tích hợp Rust theo [LGPL-2.1-or-later](LICENSES/LGPL-2.1-or-later.txt), và `bamboo-core` theo [MIT](LICENSES/MIT.txt). Bạn được tự do sử dụng, chỉnh sửa và phân phối lại mã nguồn với điều kiện giữ nguyên tệp [NOTICE](NOTICE), các thông báo bản quyền và ghi rõ nguồn tham khảo tới **Photon VNKey** cùng các dự án thượng nguồn (theo mục 5 & 7(b) của GPL-3.0).

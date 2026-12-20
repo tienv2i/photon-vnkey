@@ -1,4 +1,5 @@
 #!/usr/bin/python3
+# SPDX-FileCopyrightText: 2026 Photon VNKey contributors
 # SPDX-License-Identifier: GPL-3.0-or-later
 import sys
 import dbus

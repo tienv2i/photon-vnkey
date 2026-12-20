@@ -1,0 +1,30 @@
+Photon VNKey
+Copyright (C) 2026 Photon VNKey contributors (tienv2i)
+https://github.com/tienv2i/photon-vnkey
+
+Licensed under the GNU General Public License v3.0 or later (GPL-3.0-or-later).
+See LICENSE and LICENSES/GPL-3.0-or-later.txt for the full license text.
+
+Attribution Notice (GPL-3.0 Section 7(b))
+-----------------------------------------
+You are free to use, study, modify, and redistribute this software under the terms
+of the GPL-3.0-or-later license. Any redistribution or derivative work based on
+Photon VNKey must preserve this NOTICE file, all copyright notices, and clearly
+attribute Photon VNKey (https://github.com/tienv2i/photon-vnkey) as well as the
+upstream projects listed below.
+
+Upstream & Third-Party Credits
+------------------------------
+- Ngó Sen (GPL-3.0-or-later)
+  Copyright (C) 2026 Ngó Sen contributors
+  https://github.com/ngosen/ngosen
+  Photon VNKey was developed from and inspired by Ngó Sen.
+
+- Bamboo Core (MIT License)
+  Copyright (C) 2018 Luong Thanh Lam <ltlam93@gmail.com>
+  Copyright (C) 2024 nguien <nguyen10t2lhp@gmail.com>
+  https://github.com/ngosen/bamboo_core
+  See LICENSES/MIT.txt.
+
+- Rust FFI integration in bamboo-rs/ (LGPL-2.1-or-later)
+  See LICENSES/LGPL-2.1-or-later.txt.
