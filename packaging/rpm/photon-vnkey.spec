@@ -1,8 +1,8 @@
-%global pkgver 1.4.0
+%global pkgver 1.5.0
 %global debug_package %{nil}
 
 Name:           photon-vnkey
-Version:        1.4.0
+Version:        1.5.0
 Release:        1%{?dist}
 Summary:        Minimal Vietnamese Unicode input method for Fcitx5
 License:        GPL-3.0-or-later AND LGPL-2.1-or-later
@@ -57,6 +57,9 @@ DESTDIR=%{buildroot} cmake --install build
 %{_datadir}/icons/hicolor/scalable/status/fcitx-photon-vnkey-gnome.svg
 
 %changelog
+* Sun Dec 20 2026 Photon VNKey <tienv2i@users.noreply.github.com> - 1.5.0-1
+- Defer ibus/dbus commits after BackSpace, fix Omnibox/Google Docs/Facebook, add 3-tab Settings, custom hotkeys, and Vim mode
+
 * Sun Dec 20 2026 Photon VNKey <tienv2i@users.noreply.github.com> - 1.4.0-1
 - Add line history stack for multi-word BackSpace re-editing and guard Chromium focus bounce
 

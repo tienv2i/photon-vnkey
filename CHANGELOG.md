@@ -1,4 +1,4 @@
-## [Chưa phát hành] (dự kiến 1.5.0)
+## 1.5.0
 
 - Sửa lỗi mất dấu / xóa ngược chữ trên **Telegram** (Qt6 Wayland) và ứng dụng qua cầu `ibus` của GNOME Shell / `dbus` bằng cơ chế trì hoãn `commitString` sau `forwardKey(BackSpace)`, gộp sửa đổi khi gõ nhanh và xếp hàng phím điều khiển (`Enter`, `Shift+Enter`, `Ctrl+BackSpace`).
 - Cải thiện tương thích trình duyệt và web editor:
