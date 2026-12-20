@@ -1,7 +1,5 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
-use bamboo_core::{
-    BracketMode, Config, Engine, InputMethodPreset, Mode, OutputOptions, W2uMode,
-};
+use bamboo_core::{BracketMode, Config, Engine, InputMethodPreset, Mode, OutputOptions, W2uMode};
 
 pub const VNI: u32 = 1;
 pub const FIXED: u32 = 2;
@@ -20,7 +18,8 @@ pub fn compose(keys: &str, flags: u32) -> String {
         extended_onsets: false,
         extended_finals: false,
         free_tone_marking: flags & FIXED == 0,
-        std_tone_style: flags & TRADITIONAL == 0,
+        // Bamboo calls the first-vowel placement in “hòa” standard.
+        std_tone_style: flags & TRADITIONAL != 0,
         w2u_mode: if vni {
             W2uMode::Disabled
         } else if flags & W_ALWAYS != 0 {
@@ -143,7 +142,19 @@ mod tests {
     fn options() {
         assert_eq!(compose("[", BRACKETS), "ơ");
         assert_eq!(compose("w", W_ALWAYS), "ư");
-        assert_ne!(compose("hoaf", 0), compose("hoaf", TRADITIONAL));
+    }
+    #[test]
+    fn tone_placement() {
+        for (telex, vni, modern, traditional) in [
+            ("hoaf", "hoa2", "hoà", "hòa"),
+            ("khoer", "khoe3", "khoẻ", "khỏe"),
+            ("thuyr", "thuy3", "thuỷ", "thủy"),
+        ] {
+            for (keys, flags) in [(telex, W_NONSTART), (vni, VNI)] {
+                assert_eq!(compose(keys, flags), modern, "{keys}");
+                assert_eq!(compose(keys, flags | TRADITIONAL), traditional, "{keys}");
+            }
+        }
     }
     #[test]
     fn auto_restore_and_raw() {

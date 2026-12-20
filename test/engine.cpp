@@ -232,10 +232,14 @@ int main() {
         gdocs.setCapabilityFlags(CapabilityFlags{CapabilityFlag::Preedit, CapabilityFlag::FormattedPreedit, CapabilityFlag::SurroundingText, CapabilityFlag::KeyEventOrderFix});
         Field fbSearch(instance, "firefox", "dbus");
         fbSearch.setCapabilityFlags(CapabilityFlags{CapabilityFlag::Preedit, CapabilityFlag::FormattedPreedit, CapabilityFlag::SurroundingText, CapabilityFlag::KeyEventOrderFix});
-        int tgCommitsBefore = 0;
-        std::vector<std::function<void()>> steps = {
+        int                                tgCommitsBefore = 0;
+        std::vector<std::function<void()>> steps           = {
             // Step 0: Telegram huyfnh (deferred commit + rapid follow-up batching).
             [&]() {
+                // Traditional placement rewrites both vowels, exercising two deferred backspaces.
+                RawConfig style;
+                style.setValueByPath("ModernStyle", "False");
+                engine->setConfig(style);
                 for (char c : std::string("huyf")) {
                     KeyEvent ev(&tg, Key(static_cast<KeySym>(c)), false);
                     engine->keyEvent(entry, ev);
@@ -253,6 +257,9 @@ int main() {
             // Step 1: Verify huyfnh committed atomically, then test huynhf + tieesn + Return.
             [&]() {
                 check(tg.line == "huỳnh" && tg.commits == tgCommitsBefore + 1, "telegram huyfnh commits atomically: " + tg.line);
+                RawConfig style;
+                style.setValueByPath("ModernStyle", "True");
+                engine->setConfig(style);
                 tg.line.clear();
                 {
                     KeyEvent ret(&tg, Key(FcitxKey_Return), false);
