@@ -747,7 +747,49 @@ int main() {
                   "GNOME Shell Ctrl+BackSpace uses SurroundingText: " + overview.line);
             check(!gkey(FcitxKey_space), "GNOME Shell passes Space through when search is empty");
             check(!gkey(FcitxKey_Return), "GNOME Shell passes Return through");
+            // Escape passes through to cancel/close Overview even with an active Vietnamese word.
+            for (char c : std::string("tieens"))
+                check(gkey(static_cast<KeySym>(c)), "GNOME Shell accepts word before Escape");
+            check(!gkey(FcitxKey_Escape) && overview.line == "tiến",
+                  "GNOME Shell Escape passes through without toggling raw: " + overview.line);
+            // Clearing search text externally must not trigger canvasFallback to Backspace mode.
+            overview.line.clear();
+            overview.sync();
+            check(gkey(FcitxKey_a), "GNOME Shell accepts first letter");
+            overview.line.clear();
+            overview.sync();
+            check(gkey(FcitxKey_a) && overview.line == "a" && overview.presses == 0,
+                  "GNOME Shell does not fall back to Backspace on cleared text: " + overview.line);
+            // Immediate Reset/FocusOut when closing Overview clears state without focusBounce carryover.
+            InputContextEvent resetEv(&overview, EventType::InputContextReset);
+            engine->reset(entry, resetEv);
+            InputContextEvent outEv(&overview, EventType::InputContextFocusOut);
+            engine->deactivate(entry, outEv);
+            InputContextEvent inEv(&overview, EventType::InputContextFocusIn);
+            engine->activate(entry, inEv);
+            overview.line.clear();
+            overview.sync();
+            check(gkey(FcitxKey_a) && overview.line == "a",
+                  "GNOME Shell clears state on fast Overview close: " + overview.line);
         }
+        // Preedit mode in GNOME Shell still commits Space, slash, and deletes via SurroundingText.
+        gsCfg.setValueByPath("TypingMode", "3");
+        engine->setConfig(gsCfg);
+        Field preeditShell(instance, "gnome-shell", "ibus");
+        auto pkey = [&](KeySym sym) {
+            KeyEvent ev(&preeditShell, Key(sym), false);
+            engine->keyEvent(entry, ev);
+            preeditShell.sync();
+            return ev.accepted();
+        };
+        for (char c : std::string("huynhf"))
+            check(pkey(static_cast<KeySym>(c)), "GNOME Shell Preedit accepts Vietnamese key");
+        check(pkey(FcitxKey_space) && preeditShell.line == "huỳnh ",
+              "GNOME Shell Preedit commits word and Space: " + preeditShell.line);
+        check(pkey(FcitxKey_slash) && preeditShell.line == "huỳnh /",
+              "GNOME Shell Preedit commits slash directly: " + preeditShell.line);
+        check(pkey(FcitxKey_BackSpace) && preeditShell.line == "huỳnh ",
+              "GNOME Shell Preedit BackSpace deletes outside active word: " + preeditShell.line);
     }
     field.setCapabilityFlags(CapabilityFlag::Password);
     check(!key(FcitxKey_a),"password passthrough");

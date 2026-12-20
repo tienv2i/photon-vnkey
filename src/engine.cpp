@@ -787,7 +787,7 @@ public:
         if (!word.inlineText && word.mode == Mode::Terminal)
             return;
         // Web editors (Draft.js, Gemini, Google Docs) emit reset on DOM/selection updates after commit or BackSpace.
-        if (!word.inlineText && (word.mode == Mode::Backspace || word.mode == Mode::Surrounding)
+        if (!word.inlineText && !isGnomeShell(ic) && (word.mode == Mode::Backspace || word.mode == Mode::Surrounding)
             && (!word.keys.empty() || !word.history.empty() || word.pendingActive)
             && word.sinceEdit() < std::chrono::milliseconds(150)) {
             word.focusBounce = true;
@@ -804,7 +804,7 @@ public:
         auto &word = *ic->propertyFor(&words);
         word.pendingTapSym = FcitxKey_None;
         // Web editors (Chromium, Lexical, Google Docs) briefly toggle focus on commit or BackSpace.
-        if (event.type() == EventType::InputContextFocusOut && !word.inlineText
+        if (event.type() == EventType::InputContextFocusOut && !word.inlineText && !isGnomeShell(ic)
             && (word.mode == Mode::Backspace || word.mode == Mode::Surrounding)
             && (!word.keys.empty() || !word.history.empty() || word.pendingActive)
             && word.sinceEdit() < std::chrono::milliseconds(150)) {
@@ -1005,7 +1005,8 @@ public:
             }
             return;
         }
-        if (matchesPress(key, restoreKey) && !word.keys.empty()) {
+        // Let Escape cancel/close GNOME Shell Overview instead of toggling raw text in place.
+        if (matchesPress(key, restoreKey) && !word.keys.empty() && !(isGnomeShell(ic) && sym == FcitxKey_Escape)) {
             toggleRaw(ic, word);
             event.filterAndAccept();
             return;
@@ -1024,8 +1025,8 @@ public:
         if (!word.inlineText && !word.text.empty() && hasSurroundingCheck(ic, word) && !matches(ic, word.text)) {
             const auto &s = ic->surroundingText();
             // Canvas editors (Google Docs/Sheets/Slides) clear their hidden contenteditable right after a commit.
-            if (word.mode == Mode::Surrounding && sym != FcitxKey_Return && g_utf8_strlen(word.text.c_str(), -1) == 1
-                && s.isValid() && isBlankSurrounding(s.text())) {
+            if (word.mode == Mode::Surrounding && !isGnomeShell(ic) && sym != FcitxKey_Return
+                && g_utf8_strlen(word.text.c_str(), -1) == 1 && s.isValid() && isBlankSurrounding(s.text())) {
                 word.canvasFallback = true;
                 word.mode           = Mode::Backspace;
             } else {
@@ -1053,7 +1054,7 @@ public:
             }
             word.commandLength = 0;
         }
-        if (chEdit == '/' && word.keys.empty()) {
+        if (chEdit == '/' && word.keys.empty() && !isGnomeShell(ic)) {
             begin(ic, word);
             if (word.inlineText || word.mode == Mode::Backspace || word.mode == Mode::Terminal) {
                 word.history.clear();
@@ -1111,6 +1112,7 @@ public:
             } else {
                 word.history.clear();
             }
+            const bool hadWord = !word.text.empty();
             finish(ic, word);
             if (word.pendingActive) {
                 if (isSep) {
@@ -1121,9 +1123,9 @@ public:
                     word.pendingKeys.push_back(key);
                 }
                 event.filterAndAccept();
-            } else if (isGnomeShell(ic) && !word.inlineText) {
+            } else if (isGnomeShell(ic)) {
                 // GNOME Shell ClutterText in Overview drops unhandled async IM keys when it lacks stage focus.
-                if (isSep && (sym != FcitxKey_space || !ic->surroundingText().text().empty())) {
+                if (isSep && (sym != FcitxKey_space || hadWord || !ic->surroundingText().text().empty())) {
                     word.lastCommit = Clock::now();
                     ic->commitString(std::string(1, sym == FcitxKey_space ? ' ' : static_cast<char>(chEdit)));
                     event.filterAndAccept();
