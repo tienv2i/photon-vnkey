@@ -129,6 +129,29 @@ bash install.sh uninstall --backend ibus
 
 Có thể cài hai gói cùng lúc. Chỉ chạy một framework quản lý bàn phím trong mỗi phiên desktop. Script không tự đổi framework của hệ thống.
 
+#### Chuyển từ Fcitx5 sang IBus trên GNOME Wayland
+
+Nếu trước đó dùng Fcitx5 (đặc biệt khi từng đặt `GTK_IM_MODULE=fcitx`), tắt autostart của Fcitx5, gỡ biến môi trường `GTK_IM_MODULE` rồi bật lại nguồn nhập IBus:
+
+```bash
+# 1. Tắt Fcitx5 và chặn tự khởi động
+mkdir -p ~/.config/autostart
+printf '[Desktop Entry]\nType=Application\nName=Fcitx 5\nHidden=true\n' > ~/.config/autostart/org.fcitx.Fcitx5.desktop
+fcitx5-remote -e 2>/dev/null || true
+
+# 2. Gỡ GTK_IM_MODULE=fcitx và tải lại môi trường phiên người dùng
+rm -f ~/.config/environment.d/90-fcitx5.conf
+systemctl --user daemon-reload
+systemctl --user unset-environment GTK_IM_MODULE
+
+# 3. Thêm Photon VNKey vào nguồn nhập GNOME và khởi chạy IBus
+gsettings set org.gnome.desktop.input-sources sources "[('xkb', 'us'), ('ibus', 'photon-vnkey')]"
+env -u GTK_IM_MODULE ibus-daemon --panel disable --xim -r -d
+ibus engine photon-vnkey
+```
+
+Mở lại các ứng dụng đang chạy (hoặc đăng xuất rồi đăng nhập lại) để toàn bộ phiên bỏ hẳn `GTK_IM_MODULE=fcitx`.
+
 ### Gõ trực tiếp trong GNOME Console (KGX) trên Arch Linux
 
 Nếu dùng GNOME Wayland và muốn KGX gõ trực tiếp (không dùng Preedit), đảm bảo đã cài `fcitx5-gtk` và thêm `GTK_IM_MODULE=fcitx` vào `~/.config/environment.d/90-fcitx5.conf`, rồi chạy:
