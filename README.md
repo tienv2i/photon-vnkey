@@ -23,13 +23,16 @@ Bấm biểu tượng **pv** để đổi kiểu gõ, bật gõ tắt hoặc m�
 
 <img src="docs/settings.png" width="420" alt="Cửa sổ Photon VNKey với kiểu gõ Telex, chế độ Trực tiếp và tùy chọn gõ tắt">
 
-- **Backspace** (mặc định) gửi chữ ngay, xóa phần cần thay rồi gõ lại phần đó. Trên Ptyxis/VTE, Photon dùng mã xóa của terminal. Nếu ứng dụng không nhận phím gửi lại, Photon dùng văn bản quanh con trỏ hoặc soạn tạm.
-- **SurroundingText** thay chữ bằng cách cập nhật văn bản quanh con trỏ. Nếu ô nhập không cung cấp văn bản, Photon chuyển sang soạn tạm.
+- **Tự động** (mặc định) tự chọn chế độ phù hợp theo từng ứng dụng (`SurroundingText`, `Backspace`, `Terminal` hoặc `Preedit`), kèm trì hoãn commit sau `BackSpace` trên GNOME Wayland (`ibus` / `dbus`), tự xử lý autocomplete trên thanh địa chỉ trình duyệt và các trình soạn thảo web (Google Docs, Facebook, Pinterest, Gemini).
+- **SurroundingText** thay chữ bằng cách cập nhật văn bản quanh con trỏ. Nếu ô nhập không cung cấp văn bản (hoặc là canvas editor như Google Docs), Photon tự chuyển sang `Backspace` hoặc soạn tạm.
+- **Backspace** gửi chữ ngay, xóa phần cần thay rồi gõ lại phần đó. Trên Ptyxis/VTE, Photon dùng mã xóa của terminal.
 - **Preedit** gạch chân từ đang soạn và gửi khi kết thúc từ.
-- **Ngắt từ bằng `Ctrl_L`**: nhấn `Ctrl` trái để kết thúc từ hiện tại (không ảnh hưởng tổ hợp `Ctrl+C`, `Ctrl+V` hay `Ctrl_R`).
-- **Theo ứng dụng** cho phép chọn một trong ba chế độ riêng cho từng chương trình. Tên lệnh như `/status` trong terminal được gửi trực tiếp trước Enter.
-- **Quy tắc gõ** cho phép thay đổi vị trí đặt dấu, cách xử lý W, ngoặc vuông, Backspace và Esc.
-- **Bảng gõ tắt** cho phép tự đặt từ viết tắt, ví dụ `ko` → `không`. Bấm **+**, quay lại, bật **Gõ tắt** rồi bấm **Lưu**.
+- **Xóa lùi nhiều từ (Line History):** bấm `BackSpace` qua khoảng trắng/dấu câu để quay lại bỏ dấu, đổi dấu hoặc khôi phục phím gốc cho các từ trước đó trên cùng dòng.
+- **Cài đặt 3 tab (`Chung` · `Tùy chọn gõ` · `Phím tắt`):**
+  - **Chung:** chọn `Telex` / `VNI`, chế độ gõ, bật/tắt **Gõ tắt**, quản lý **Bảng gõ tắt** (ví dụ `ko` → `không`) và **Theo ứng dụng**.
+  - **Tùy chọn gõ:** tùy chỉnh *Quy tắc bỏ dấu* (bỏ dấu tự do, dấu kiểu mới, `W → ư`, `[ ] → ơ ư`) và *Xóa & khôi phục* (Backspace xóa dấu trước, tự khôi phục từ tiếng Anh, giữ chữ Preedit khi bấm chuột).
+  - **Phím tắt:** bấm trực tiếp để gán (kèm nút Tắt / Về mặc định) cho 5 thao tác: **Ngắt từ** (mặc định `Ctrl trái`), **Xóa từ đang soạn** (`Ctrl+BackSpace`), **Khôi phục phím gốc / EN↔VI** (`Esc`), **Bật/tắt gõ tắt nhanh**, và **Đổi nhanh Telex ↔ VNI**.
+- Tên lệnh như `/status` trong terminal được gửi trực tiếp trước `Enter`.
 
 ## Cài đặt nhanh (Fedora, Arch, Debian/Ubuntu)
 

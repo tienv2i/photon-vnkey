@@ -1,3 +1,15 @@
+## [Chưa phát hành] (dự kiến 1.5.0)
+
+- Sửa lỗi mất dấu / xóa ngược chữ trên **Telegram** (Qt6 Wayland) và ứng dụng qua cầu `ibus` của GNOME Shell / `dbus` bằng cơ chế trì hoãn `commitString` sau `forwardKey(BackSpace)`, gộp sửa đổi khi gõ nhanh và xếp hàng phím điều khiển (`Enter`, `Shift+Enter`, `Ctrl+BackSpace`).
+- Cải thiện tương thích trình duyệt và web editor:
+  - Xử lý inline autocomplete trên **thanh địa chỉ (Omnibox)** của Chromium/Brave/Firefox: tự cộng `+1 BackSpace` khi sửa dấu để tránh lặp chữ (`tieê`/`toôi`), đồng thời nhường `BackSpace` đầu tiên để chỉ xóa phần gợi ý mà không xóa nhầm chữ vừa gõ.
+  - Tự chuyển sang `Mode::Backspace` trên canvas editor (như **Google Docs** trên Firefox) khi `surroundingText` chỉ còn rỗng hoặc ký tự giữ chỗ (`\u200b`).
+  - Bảo toàn từ đang gõ khi editor web (Draft.js, Lexical trên **Pinterest**, **Facebook**) phát `Reset`/`FocusOut` sau commit hoặc khi Firefox tạm tắt cờ `SurroundingText` trong ô tìm kiếm Facebook.
+- Thiết kế lại **Cài đặt Photon VNKey** theo 3 tab (**Chung**, **Tùy chọn gõ**, **Phím tắt**) với cửa sổ rộng hơn (`600×500`).
+- Thêm tùy chỉnh trực tiếp **5 phím tắt** (nhấn phím để gán, kèm nút Tắt và Về mặc định): **Ngắt từ**, **Xóa từ đang soạn**, **Khôi phục phím gốc / EN↔VI**, **Bật/tắt gõ tắt nhanh**, và **Đổi nhanh Telex ↔ VNI**.
+
+---
+
 ## 1.4.0
 
 - Thêm **Line History Stack**: xóa lùi bằng `BackSpace` qua khoảng trắng/dấu câu để quay lại bỏ dấu, đổi dấu, sửa chữ hoặc bấm `Esc` khôi phục phím gốc cho các từ trước đó trên cùng dòng (hỗ trợ đồng nhất trên `SurroundingText`, `Backspace` và `Terminal`, đồng bộ với `Ctrl+Backspace`).
