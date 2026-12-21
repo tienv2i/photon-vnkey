@@ -232,6 +232,8 @@ int main() {
         gdocs.setCapabilityFlags(CapabilityFlags{CapabilityFlag::Preedit, CapabilityFlag::FormattedPreedit, CapabilityFlag::SurroundingText, CapabilityFlag::KeyEventOrderFix});
         Field fbSearch(instance, "firefox", "dbus");
         fbSearch.setCapabilityFlags(CapabilityFlags{CapabilityFlag::Preedit, CapabilityFlag::FormattedPreedit, CapabilityFlag::SurroundingText, CapabilityFlag::KeyEventOrderFix});
+        Field selApp(instance, "firefox", "ibus");
+        selApp.setCapabilityFlags(CapabilityFlags{CapabilityFlag::Preedit, CapabilityFlag::SurroundingText});
         int                                tgCommitsBefore = 0;
         std::vector<std::function<void()>> steps           = {
             // Step 0: Telegram huyfnh (deferred commit + rapid follow-up batching).
@@ -433,6 +435,26 @@ int main() {
                     KeyEvent ev(&fbSearch, Key(static_cast<KeySym>(c)), false);
                     engine->keyEvent(entry, ev);
                 }
+                // Non-autocomplete selection + BackSpace on ibus Backspace mode clears active word state.
+                for (char c : std::string("xin ban")) {
+                    KeyEvent ev(&selApp, Key(static_cast<KeySym>(c)), false);
+                    engine->keyEvent(entry, ev);
+                    if (!ev.accepted())
+                        selApp.line += c;
+                    selApp.sync();
+                }
+                selApp.surroundingText().setText("xin ban", 7, 4);
+                {
+                    KeyEvent bs(&selApp, Key(FcitxKey_BackSpace), false);
+                    engine->keyEvent(entry, bs);
+                    check(!bs.accepted(), "BackSpace on selection passes through and clears word state");
+                }
+                selApp.line = "xin ";
+                selApp.sync();
+                for (char c : std::string("tieengs")) {
+                    KeyEvent ev(&selApp, Key(static_cast<KeySym>(c)), false);
+                    engine->keyEvent(entry, ev);
+                }
             },
             // Step 4: Verify Brave/Gemini/History/Draft.js/Omnibox/Google Docs/FB Search results and delayed FocusIn.
             [&]() {
@@ -445,6 +467,7 @@ int main() {
                 check(gdocs.line == "huỳnh" && gdocs.deletions == 0 && gdocs.presses > 0,
                       "canvas editor falls back to Backspace with deferred dbus commit: " + gdocs.line);
                 check(fbSearch.line == "huỳnh", "Firefox transient SurroundingText drop preserves active word: " + fbSearch.line);
+                check(selApp.line == "xin tiếng", "Vietnamese resumes after selection BackSpace on ibus: " + selApp.line);
                 InputContextEvent delayedOut(&geminiDelayed, EventType::InputContextFocusOut);
                 InputContextEvent delayedIn(&geminiDelayed, EventType::InputContextFocusIn);
                 engine->deactivate(entry, delayedOut);
@@ -797,6 +820,46 @@ int main() {
               "GNOME Shell Preedit commits slash directly: " + preeditShell.line);
         check(pkey(FcitxKey_BackSpace) && preeditShell.line == "huỳnh ",
               "GNOME Shell Preedit BackSpace deletes outside active word: " + preeditShell.line);
+    }
+    // Deletion state resets: slash command Ctrl+BackSpace and punctuation Ctrl+BackSpace in Backspace mode.
+    {
+        RawConfig delCfg;
+        delCfg.setValueByPath("TypingMode", "0");
+        engine->setConfig(delCfg);
+        auto skey = [&](Field& f, KeySym sym, KeyStates states = KeyStates()) {
+            KeyEvent ev(&f, Key(sym, states), false);
+            engine->keyEvent(entry, ev);
+            if (!ev.accepted() && states == KeyStates() && sym < 128)
+                f.line += static_cast<char>(sym);
+            f.sync();
+            return ev.accepted();
+        };
+        // Ctrl+BackSpace after a slash command clears commandLength so Vietnamese resumes after the preceding space.
+        Field slashApp(instance, "writer", "test");
+        slashApp.setCapabilityFlags(CapabilityFlag::Preedit);
+        for (char c : std::string("xin /abc"))
+            skey(slashApp, static_cast<KeySym>(c));
+        check(!skey(slashApp, FcitxKey_BackSpace, KeyState::Ctrl), "Ctrl+BackSpace passes through in Backspace mode after slash");
+        slashApp.line = "xin ";
+        slashApp.sync();
+        for (char c : std::string("tieengs"))
+            skey(slashApp, static_cast<KeySym>(c));
+        check(slashApp.line == "xin tiếng", "Vietnamese resumes after Ctrl+BackSpace on slash command: " + slashApp.line);
+        // Ctrl+BackSpace after punctuation in Backspace mode without surrounding check drops stale history.
+        Field punctApp(instance, "writer", "test");
+        punctApp.setCapabilityFlags(CapabilityFlag::Preedit);
+        for (char c : std::string("xin chao, "))
+            skey(punctApp, static_cast<KeySym>(c));
+        check(!skey(punctApp, FcitxKey_BackSpace, KeyState::Ctrl), "Ctrl+BackSpace after punctuation passes through");
+        punctApp.line = "xin ";
+        punctApp.sync();
+        check(!skey(punctApp, FcitxKey_BackSpace), "BackSpace after punctuation Ctrl+BackSpace does not restore deleted word");
+        punctApp.line = "xin";
+        punctApp.sync();
+        skey(punctApp, FcitxKey_space);
+        for (char c : std::string("tieengs"))
+            skey(punctApp, static_cast<KeySym>(c));
+        check(punctApp.line == "xin tiếng", "Vietnamese works after punctuation Ctrl+BackSpace: " + punctApp.line);
     }
     field.setCapabilityFlags(CapabilityFlag::Password);
     check(!key(FcitxKey_a),"password passthrough");

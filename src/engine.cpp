@@ -953,6 +953,7 @@ public:
             }
         }
         if (matchesPress(key, deleteWordKey)) {
+            word.commandLength = 0;
             const bool isNativeCtrlBs = sym == FcitxKey_BackSpace && mods == KeyState::Ctrl;
             if (!word.text.empty()) {
                 if (word.inlineText) {
@@ -993,8 +994,16 @@ public:
                 event.filterAndAccept();
                 return;
             }
-            if (!word.inlineText && word.mode == Mode::Backspace)
-                popHistoryWord(word);
+            if (!word.inlineText && word.mode == Mode::Backspace) {
+                while (!word.history.empty() && word.history.back().isSeparator && word.history.back().text == " ")
+                    word.history.pop_back();
+                if (!word.history.empty() && !word.history.back().isSeparator)
+                    word.history.pop_back();
+                else if (!hasSurroundingCheck(ic, word))
+                    word.history.clear();
+                else
+                    popHistoryWord(word);
+            }
             if (word.pendingActive) {
                 word.pendingKeys.push_back(key);
                 event.filterAndAccept();
@@ -1030,6 +1039,17 @@ public:
             }
         }
         auto chEdit = ch;
+        // Let BackSpace clear an active address-bar autocomplete selection without erasing the last typed letter.
+        if (sym == FcitxKey_BackSpace && !word.inlineText && !word.pendingActive && hasAutofillSelection(ic))
+            return;
+        // BackSpace on any other selection deletes the highlighted range, invalidating active word state.
+        if (sym == FcitxKey_BackSpace && !word.inlineText && !word.pendingActive
+            && ic->capabilityFlags().test(CapabilityFlag::SurroundingText)
+            && ic->surroundingText().isValid()
+            && ic->surroundingText().cursor() != ic->surroundingText().anchor()) {
+            word.clearAll();
+            return;
+        }
         // A terminal must see the command before Return, including for live completion.
         if (word.commandLength) {
             if (sym == FcitxKey_BackSpace) {
@@ -1062,9 +1082,6 @@ public:
                 return;
             }
         }
-        // Let BackSpace clear an active address-bar autocomplete selection without erasing the last typed letter.
-        if (sym == FcitxKey_BackSpace && !word.inlineText && !word.pendingActive && hasAutofillSelection(ic))
-            return;
         if (sym == FcitxKey_BackSpace && word.keys.empty()) {
             if (popSeparatorForBackspace(ic, word)) {
                 if (word.pendingActive) {

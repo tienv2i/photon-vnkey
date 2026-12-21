@@ -3,6 +3,7 @@
 - Thêm gói `photon-vnkey-ibus` để gõ Telex và VNI trực tiếp qua IBus, không cần Fcitx5. Mặc định dùng Preedit. Có thể bật gõ trực tiếp cho ô nhập hỗ trợ xử lý phím đồng bộ và surrounding text.
 - Thêm menu chọn Fcitx5 hoặc IBus trong `install.sh`. Hỗ trợ cài đặt, cập nhật, gỡ, xem trạng thái và đặt lại cấu hình có sao lưu.
 - Thêm cửa sổ thiết lập riêng cho IBus. Cấu hình Fcitx5 hiện có được giữ nguyên.
+- Sửa lỗi mất dấu tiếng Việt sau khi xóa từ/xóa vùng bôi đen trên Fcitx5: reset `commandLength` khi `Ctrl+BackSpace` xóa lệnh `/...`, xóa trạng thái từ đang soạn khi `BackSpace` trên vùng bôi đen không phải autocomplete, và đồng bộ `history` khi `Ctrl+BackSpace` sau dấu câu ở chế độ `Backspace`.
 
 ---
 
