@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "../compose.h"
+#include "../input-timing.h"
+#include <optional>
 #include <ibus.h>
 #include <algorithm>
 #include <array>
@@ -40,6 +42,10 @@ namespace {
     };
 
     struct Word {
+        photon::InputTiming      timing;
+        std::optional<guint>     expectedCursor;
+        guint                    expectedLength = 0;
+        guint                    waitMs         = 0;
         std::string              keys;
         std::string              text;
         std::vector<std::string> states;
@@ -231,6 +237,7 @@ namespace {
     }
 
     void clearPending(PhotonEngine* e) {
+        e->word->expectedCursor.reset();
         e->pendingActive = false;
         e->pendingCommit->clear();
         e->pendingKeys->clear();
@@ -240,6 +247,8 @@ namespace {
         }
     }
 
+    bool restricted(IBusEngine* engine);
+
     void flushPending(IBusEngine* engine, bool commit = true) {
         auto* e = self(engine);
         if (!e->pendingActive)
@@ -247,6 +256,11 @@ namespace {
         std::string             text = std::move(*e->pendingCommit);
         std::vector<PendingKey> keys = std::move(*e->pendingKeys);
         clearPending(e);
+        if (restricted(engine)) {
+            e->word->clearAll();
+            e->surroundingUpdated = false;
+            return;
+        }
         if (!commit)
             return;
         if (!text.empty()) {
@@ -267,6 +281,8 @@ namespace {
             e->pendingTimerId = g_timeout_add(10, onPendingTimeout, engine);
             return G_SOURCE_REMOVE;
         }
+        if (e->focused && e->word->expectedCursor && !restricted(engine))
+            e->word->timing.timeout(e->word->waitMs * 1000);
         flushPending(engine, e->focused);
         return G_SOURCE_REMOVE;
     }
@@ -276,7 +292,9 @@ namespace {
         e->pendingActive = true;
         if (e->pendingTimerId)
             g_source_remove(e->pendingTimerId);
-        e->pendingTimerId = g_timeout_add(forwardWaitMs, onPendingTimeout, engine);
+        auto& word        = *e->word;
+        word.waitMs       = word.expectedCursor ? (word.timing.waitUs(forwardWaitMs * 1000) + 999) / 1000 : forwardWaitMs;
+        e->pendingTimerId = g_timeout_add(word.waitMs, onPendingTimeout, engine);
     }
 
     void forwardBackspaces(IBusEngine* engine, glong count) {
@@ -290,6 +308,7 @@ namespace {
         auto* e = self(engine);
         if (popUtf8Tail(*e->pendingCommit, 1) == 0) {
             e->lastReplaceUs = g_get_monotonic_time();
+            e->word->expectedCursor.reset();
             forwardBackspaces(engine, 1);
             schedulePending(engine);
         }
@@ -502,6 +521,21 @@ namespace {
         word.inlineText = word.mode == Mode::Preedit || (word.mode == Mode::Surrounding && !hasText);
     }
 
+    void expectDeletion(IBusEngine* engine, glong count) {
+        auto* e    = self(engine);
+        auto& word = *e->word;
+        word.expectedCursor.reset();
+        if (e->pendingActive || !supportsSurrounding(engine) || !e->surroundingUpdated)
+            return;
+        IBusText* text   = nullptr;
+        guint     cursor = 0, anchor = 0;
+        ibus_engine_get_surrounding_text(engine, &text, &cursor, &anchor);
+        if (count > cursor || cursor != anchor || !endsWithBeforeCursor(text, cursor, word.text))
+            return;
+        word.expectedCursor = cursor - count;
+        word.expectedLength = ibus_text_get_length(text) - count;
+    }
+
     void replaceText(IBusEngine* engine, const std::string& next) {
         auto* e    = self(engine);
         auto& word = *e->word;
@@ -521,6 +555,8 @@ namespace {
         const std::string suffix = common < next.size() ? next.substr(common) : std::string();
         if (!word.text.empty())
             word.states.push_back(word.text);
+        if (word.mode == Mode::Backspace && erase > 0)
+            expectDeletion(engine, erase);
         e->surroundingUpdated = false;
         if (word.mode == Mode::Backspace) {
             if (erase > 0 || e->pendingActive) {
@@ -572,6 +608,12 @@ namespace {
         for (const auto& [k, v] : *e->shortcuts) {
             bool match = exact ? k == word.keys : g_ascii_strcasecmp(k.c_str(), word.keys.c_str()) == 0;
             if (match) {
+                if (v.find_first_of("\r\n") != std::string::npos) {
+                    guint purpose, hints;
+                    ibus_engine_get_content_type(engine, &purpose, &hints);
+                    if (purpose == IBUS_INPUT_PURPOSE_TERMINAL)
+                        return false;
+                }
                 replaceText(engine, v);
                 return true;
             }
@@ -864,6 +906,7 @@ namespace {
         if (!keepBounce) {
             clearPending(e);
             e->word->clearAll();
+            e->word->timing       = {};
             e->canvasFallback     = false;
             e->hasSelection       = false;
             e->surroundingUpdated = false;
@@ -878,6 +921,15 @@ namespace {
         auto* e               = self(engine);
         e->hasSelection       = cursor != anchor;
         e->surroundingUpdated = !restricted(engine);
+        auto& word            = *e->word;
+        if (e->pendingActive && e->focused && e->surroundingUpdated && text && word.expectedCursor && cursor == anchor && cursor == *word.expectedCursor &&
+            ibus_text_get_length(text) == word.expectedLength) {
+            word.timing.observed(g_get_monotonic_time() - e->lastReplaceUs);
+            word.expectedCursor.reset();
+            if (e->pendingTimerId)
+                g_source_remove(e->pendingTimerId);
+            e->pendingTimerId = g_idle_add(onPendingTimeout, engine);
+        }
     }
 
     void reset(IBusEngine* engine) {

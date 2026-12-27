@@ -31,7 +31,7 @@
 
 Bản IBus dùng trực tiếp `ibus-daemon`. Có thể cài riêng trên máy không có Fcitx5. Mặc định, từ đang gõ nằm trong **Preedit**. Gõ `tieengs vieejt` bằng Telex hoặc `tie61ng vie65t` bằng VNI để thử. Dùng `Esc` để chuyển qua lại giữa phím gốc và chữ đã ghép, `Backspace` để sửa và `Ctrl+Backspace` để xóa từ đang soạn.
 
-Trong **Quy tắc**, có thể đổi kiểu đặt dấu, cách xử lý W và ngoặc vuông, khôi phục từ tiếng Anh, xóa dấu trước và giữ chữ khi mất focus. **Gõ trực tiếp** chỉ dùng khi app báo xử lý phím đồng bộ và xác nhận surrounding text. Nếu thiếu xác nhận, bộ gõ dùng Preedit để tránh sửa nhầm chữ. Gõ tắt, Vim, sửa từ trước, phím tắt tùy chỉnh và cấu hình theo app hiện chỉ có trên Fcitx5.
+Trong **Chung**, chọn kiểu gõ, chế độ gõ và cách xóa hoặc khôi phục chữ. **Quy tắc** chứa các tùy chọn đặt dấu, phím W và ngoặc vuông. Bản IBus cũng có **Phím tắt** và **Gõ tắt**. Chế độ Vim và mục **Ứng dụng** chỉ có trên Fcitx5.
 
 ## Tính năng Fcitx5
 
@@ -39,7 +39,7 @@ Trong **Quy tắc**, có thể đổi kiểu đặt dấu, cách xử lý W và 
 - **Tương thích tốt trên GNOME Wayland &amp; ứng dụng thực tế:**
   - Trì hoãn `commitString` sau `BackSpace` trên cầu `ibus` / `dbus` giúp **Telegram (Qt6 Wayland)**, **Google Docs**, **Firefox**, **Brave/Chromium**, **Facebook**, **Pinterest** và **Gemini** gõ tiếng Việt ổn định, không mất dấu hay dính chữ khi gõ nhanh + `Enter`.
   - Xử lý inline autocomplete trên **thanh địa chỉ (Omnibox)**: không bị lặp nguyên âm (`tieê`/`toôi`), và phím `BackSpace` đầu tiên chỉ xóa phần gợi ý mà giữ nguyên URL bạn vừa gõ.
-  - Hỗ trợ terminal (`KGX`, `Ptyxis`, `Alacritty`, `Kitty`...) và gửi thẳng lệnh gạch chéo (`/status`) trước `Enter`.
+  - Hỗ trợ terminal (`Konsole`, `KGX`, `Ptyxis`, `Alacritty`, `kitty`, `xterm`) và gửi thẳng lệnh gạch chéo (`/status`) trước `Enter`. Khi nhận diện được terminal, Photon giữ nguyên phím gõ tắt nếu nội dung thay thế có nhiều dòng để tránh chạy lệnh ngoài ý muốn.
 - **Xóa lùi sửa từ trước (Line History):** bấm `BackSpace` qua khoảng trắng hoặc dấu câu để quay lại bỏ dấu, đổi dấu hoặc bấm `Esc` khôi phục phím gốc cho các từ trước đó trên cùng một dòng.
 - **Chế độ Vim:** tự nhận diện `vi` / `vim` / `nvim` / `view` / `vimdiff` trong terminal (hoặc bật toàn cục cho VS Code Vim, Zed, Neovide...). Tự nhường phím lệnh ở Normal/Visual/Command-line (`dd`, `ee`, `ciw`, `:wq`) và thoát Insert mode trong 1 lần bấm `Esc` mà không phá chữ tiếng Việt.
 - **Tùy chỉnh 5 phím tắt trực tiếp:** bấm để gán phím đơn (kể cả `Ctrl trái`, `Shift phải`, `Alt phải`) hoặc tổ hợp phím, kèm nút tắt và đặt lại mặc định.
@@ -51,14 +51,14 @@ Mở bằng biểu tượng **pv** trên thanh trạng thái Fcitx5, từ menu �
 
 <table>
   <tr>
-    <td align="center"><strong>Tab Chung</strong></td>
-    <td align="center"><strong>Tab Quy tắc</strong></td>
-    <td align="center"><strong>Tab Phím tắt</strong></td>
+    <td align="center"><strong>Mục Chung</strong></td>
+    <td align="center"><strong>Mục Quy tắc</strong></td>
+    <td align="center"><strong>Mục Phím tắt</strong></td>
   </tr>
   <tr>
-    <td><img src="docs/settings.png" width="280" alt="Tab Chung của Photon VNKey"></td>
-    <td><img src="docs/settings-typing.png" width="280" alt="Tab Quy tắc của Photon VNKey"></td>
-    <td><img src="docs/settings-hotkeys.png" width="280" alt="Tab Phím tắt của Photon VNKey"></td>
+    <td><img src="docs/settings.png" width="280" alt="Mục Chung của Photon VNKey"></td>
+    <td><img src="docs/settings-typing.png" width="280" alt="Mục Quy tắc của Photon VNKey"></td>
+    <td><img src="docs/settings-hotkeys.png" width="280" alt="Mục Phím tắt của Photon VNKey"></td>
   </tr>
 </table>
 
@@ -80,22 +80,27 @@ Chọn **Photon VNKey** trong Fcitx5 để gõ tiếng Việt. Để chuyển sa
 
 ### Các chế độ gõ
 
-- **Tự động** *(khuyên dùng)*: tự chọn `SurroundingText` khi ổn định, dùng `Backspace` (kèm trì hoãn đồng bộ trên `ibus`/`dbus`) cho trình duyệt và Qt6 Wayland, `Terminal` cho terminal VTE, và `Preedit` khi ứng dụng không nhận phím gửi lại.
+- **Tự động** *(khuyên dùng)*: tự chọn `SurroundingText` khi ổn định, dùng `Backspace` cho Konsole, `Terminal` cho terminal nhận DEL và `Preedit` khi ứng dụng không nhận phím gửi lại. Với Fcitx5, sau khi gửi `Backspace` qua Wayland, D-Bus hoặc IBus, Photon chờ app báo đã xóa chữ hoặc hết thời gian chờ rồi mới commit chữ thay thế.
 - **SurroundingText**: cập nhật trực tiếp văn bản quanh con trỏ. Tự chuyển sang `Backspace` nếu gặp canvas editor (như Google Docs) hoặc `Preedit` nếu ô nhập không hỗ trợ.
 - **Backspace**: gửi `BackSpace` xóa phần thay đổi rồi gửi phần chữ mới.
 - **Preedit**: gạch chân từ đang soạn và chỉ gửi văn bản khi kết thúc từ.
 
-### 3 tab trong Cài đặt
+### Gõ trực tiếp theo ứng dụng
 
-1. **Chung:**
-   - Chọn **Kiểu gõ** (`Telex` / `VNI`) và **Chế độ gõ**.
-   - Bật/tắt **Gõ tắt**, mở **Bảng gõ tắt** để thêm cặp viết tắt (`Viết tắt` → `Thay bằng`, có tùy chọn phân biệt hoa thường), và mở **Theo ứng dụng** để ép chế độ riêng cho một chương trình cụ thể.
-2. **Quy tắc:**
-   - *Quy tắc bỏ dấu:* **Bỏ dấu tự do**, **Dấu kiểu mới** (`hoà` thay vì `hòa`), **W → ư** (`Tắt` / `Trừ đầu từ` / `Luôn bật`), **`[ ]` → ơ ư** *(2 mục cuối tự ẩn khi dùng VNI)*.
-   - *Xóa &amp; khôi phục:* **Backspace xóa dấu trước**, **Tự khôi phục từ tiếng Anh**, **Giữ chữ Preedit khi bấm chuột**, và **Chế độ Vim** (`Tắt` / `Tự động (Terminal)` / `Luôn bật`).
-3. **Phím tắt:**
-   - Bấm vào nút phím tắt rồi nhấn phím hoặc tổ hợp phím mới để gán cho: **Ngắt từ**, **Xóa từ đang soạn**, **Khôi phục phím gốc / EN↔VI**, **Bật/tắt gõ tắt nhanh**, **Đổi nhanh Telex ↔ VNI**.
-   - Mỗi dòng đều có nút **Tắt phím tắt** và **Về mặc định**. Bấm **Lưu** ở góc trên bên phải để áp dụng.
+- **Wine và WordCraft qua XIM** dùng XTEST trên X11. Trên XWayland, Photon gửi Backspace đến cửa sổ đang có focus. Với Wine, Photon tách các lần xóa để game có thời gian nhận từng phím.
+- **WPS qua frontend IBus của Fcitx5** nhận Backspace qua cửa sổ X11. Nếu không xác nhận được cửa sổ đích, Photon dùng preedit cho cả ba app.
+- **Terminal xterm.js** trong VS Code và một số trình duyệt có thể liên tục trả về surrounding text rỗng. Ở chế độ Tự động, Photon chuyển các từ sau sang preedit khi phát hiện dấu hiệu này. Khi ô nhập báo lại nội dung, Photon chọn lại cách gõ cho từ tiếp theo.
+- **Độ trễ sau Backspace** tự điều chỉnh theo phản hồi của từng ô nhập. Nếu xác nhận được chữ cũ đã bị xóa, Photon gửi chữ thay thế ở lượt event kế tiếp. Với ô không cung cấp nội dung để đối chiếu, Photon dùng thời gian chờ mặc định.
+
+### Các mục trong thanh bên trái
+
+- **Chung** cho phép chọn Telex hoặc VNI, chế độ gõ, chế độ Vim và cách xóa hoặc khôi phục chữ.
+- **Quy tắc** gồm bỏ dấu tự do, dấu kiểu mới, phím W và ngoặc vuông. Hai tùy chọn cuối tự ẩn khi dùng VNI.
+- **Phím tắt** cho phép gán tổ hợp phím mới, tắt hoặc khôi phục từng phím về mặc định.
+- **Gõ tắt** có công tắc bật gõ tắt, tùy chọn phân biệt hoa thường và bảng thay thế. Ví dụ, nhập `ko` và `không` rồi bấm **Thêm**.
+- **Ứng dụng** cho phép chọn chế độ gõ riêng theo tên chương trình, ví dụ `org.kde.konsole`.
+
+Bấm **Lưu** ở góc dưới bên phải để áp dụng hoặc **Hủy** để bỏ thay đổi. **Mặc định** đặt lại các tùy chọn và phím tắt, giữ nguyên bảng gõ tắt và danh sách ứng dụng.
 
 ## Cài đặt nhanh (Fedora, Arch, Debian/Ubuntu)
 
@@ -201,7 +206,7 @@ ctest --test-dir build --output-on-failure
 
 ### Fcitx5
 
-Yêu cầu: Fcitx5 5.1+, Rust 1.88+, trình biên dịch C++20, CMake 3.20+, GLib 2, GTK4 + Libadwaita 1.4+.
+Yêu cầu: Fcitx5 5.1+, Rust 1.88+, trình biên dịch C++20, CMake 3.20+, GLib 2, GTK4 + Libadwaita 1.4+. Cài thêm các gói phát triển cung cấp `xcb`, `xcb-keysyms` và `xcb-xtest` trước khi chạy CMake để bật xử lý X11 cho Wine, WordCraft và WPS. Có thể tắt phần này bằng `-DPHOTON_X11=OFF`.
 
 - **Fedora:**
   ```bash

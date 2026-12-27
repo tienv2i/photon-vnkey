@@ -1,3 +1,10 @@
+## 1.7.0
+
+- Thiết kế lại cửa sổ cài đặt theo dạng hộp thoại có thanh bên trái (**Chung**, **Quy tắc**, **Phím tắt**, **Gõ tắt**, **Ứng dụng**) và các nút **Mặc định / Hủy / Lưu** ở dưới cùng; tùy chọn gõ tắt và bảng chế độ theo ứng dụng có mục riêng.
+- Cải thiện gõ trực tiếp trong **Konsole**, **Wine/WordCraft**, **WPS** và terminal **xterm.js**: xử lý surrounding text rỗng, gửi Backspace qua X11/XWayland khi cần và điều chỉnh thời gian chờ theo phản hồi của ô nhập; chặn gõ tắt nhiều dòng trong terminal và hủy commit đang chờ khi chuyển sang ô mật khẩu.
+
+---
+
 ## 1.6.0
 
 - Thêm gói `photon-vnkey-ibus` để gõ Telex và VNI trực tiếp qua IBus, không cần Fcitx5. Mặc định dùng Preedit. Có thể bật gõ trực tiếp cho ô nhập hỗ trợ xử lý phím đồng bộ và surrounding text.

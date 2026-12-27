@@ -1,3 +1,10 @@
+photon-vnkey (1.7.0) unstable; urgency=medium
+
+  * Redesign settings as a sidebar dialog with separate hotkey, macro, and application pages.
+  * Improve direct typing in Konsole, Wine, WordCraft, WPS and xterm.js with X11/XWayland backspace and adaptive commit timing.
+
+ -- Photon VNKey <tienv2i@users.noreply.github.com>  Sun, 27 Dec 2026 20:12:00 +0700
+
 photon-vnkey (1.6.0) unstable; urgency=medium
 
   * Share composition flags with the separately packaged native IBus engine.

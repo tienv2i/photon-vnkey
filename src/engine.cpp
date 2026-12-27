@@ -1,6 +1,8 @@
 // SPDX-FileCopyrightText: 2026 Photon VNKey contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "engine.h"
+#include "input-timing.h"
+#include "x11-backspace.h"
 #include "compose.h"
 #include <fcitx/action.h>
 #include <fcitx/instance.h>
@@ -16,6 +18,7 @@
 #include <array>
 #include <chrono>
 #include <memory>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -26,7 +29,7 @@ constexpr size_t   maxKeys           = photon::maxKeys;
 constexpr size_t   maxHistory        = 32;
 // GNOME Shell queues forwarded keys on wl_keyboard behind text-input-v3 commits; D-Bus clients queue them in GTK/Qt.
 constexpr uint64_t ibusForwardWaitUs = 40000;
-constexpr uint64_t dbusForwardWaitUs = 20000;
+constexpr uint64_t queuedForwardWaitUs = 20000;
 using Clock                          = std::chrono::steady_clock;
 FCITX_CONFIGURATION(Pair,
     Option<std::string> key{this, "Key", "Key", ""};
@@ -89,6 +92,15 @@ struct Word : InputContextProperty {
     std::vector<Segment>             history;
     std::string                      pendingCommit;
     std::vector<Key>                 pendingKeys;
+    photon::InputTiming              timing;
+    photon::XTarget                  target;
+    glong                            queuedErases = 0;
+    uint64_t                         waitBudgetUs = 0;
+    Clock::time_point                hiddenSince{};
+    bool                             webTerminal  = false;
+    bool                             hiddenReport = false;
+    std::optional<unsigned>          expectedCursor;
+    size_t                           expectedBytes = 0;
     std::unique_ptr<EventSourceTime> pendingTimer;
     Mode                             mode          = Mode::Auto;
     bool                             inlineText     = false;
@@ -101,11 +113,19 @@ struct Word : InputContextProperty {
     Clock::time_point                lastCommit    = {};
     size_t                           commandLength = 0;
     VimTracker                       vim;
+    void                             resetWebField() {
+        webTerminal    = false;
+        hiddenReport   = false;
+        hiddenSince    = {};
+        canvasFallback = false;
+    }
     Clock::duration sinceEdit() const {
         return std::min(Clock::now() - lastReplace, Clock::now() - lastCommit);
     }
     void clearPending() {
         pendingActive = false;
+        queuedErases  = 0;
+        expectedCursor.reset();
         pendingCommit.clear();
         pendingKeys.clear();
         if (pendingTimer)
@@ -121,6 +141,7 @@ struct Word : InputContextProperty {
         clear();
         history.clear();
         focusBounce = false;
+        target      = {};
         clearPending();
     }
     void pushHistory(Segment seg) {
@@ -147,9 +168,17 @@ glong popUtf8Tail(std::string &s, glong count) {
 void flushPending(InputContext *ic, Word &word, bool commit = true) {
     if (!word.pendingActive)
         return;
+    if (word.target.window && (word.queuedErases || !ic->hasFocus() || !word.target.focused())) {
+        word.clearAll();
+        return;
+    }
     const auto text = std::move(word.pendingCommit);
     const auto keys = std::move(word.pendingKeys);
     word.clearPending();
+    if (ic->capabilityFlags() & CapabilityFlag::PasswordOrSensitive) {
+        word.clearAll();
+        return;
+    }
     if (!commit)
         return;
     if (!text.empty()) {
@@ -162,48 +191,143 @@ void flushPending(InputContext *ic, Word &word, bool commit = true) {
     }
 }
 
+constexpr uint64_t frameGapUs   = 10000;
+constexpr uint64_t wineCommitUs = 25000;
+
+bool               deliverPending(InputContext* ic, Word& word, EventSourceTime* timer) {
+    if (word.queuedErases) {
+        if (!ic->hasFocus() || (ic->capabilityFlags() & CapabilityFlag::PasswordOrSensitive) || !word.target.erase()) {
+            word.clearAll();
+            return false;
+        }
+        --word.queuedErases;
+        timer->setTime(now(CLOCK_MONOTONIC) + (word.queuedErases ? frameGapUs : wineCommitUs));
+        timer->setOneShot();
+        return true;
+    }
+    if (word.expectedCursor && ic->hasFocus() && !(ic->capabilityFlags() & CapabilityFlag::PasswordOrSensitive))
+        word.timing.timeout(word.waitBudgetUs);
+    flushPending(ic, word, ic->hasFocus());
+    return false;
+}
+
 void schedulePending(Instance *instance, InputContext *ic, Word &word, uint64_t waitUs) {
     word.pendingActive      = true;
-    const uint64_t deadline = now(CLOCK_MONOTONIC) + waitUs;
+    word.waitBudgetUs       = waitUs;
+    const uint64_t deadline = now(CLOCK_MONOTONIC) + (word.queuedErases ? frameGapUs : waitUs);
     if (word.pendingTimer) {
         word.pendingTimer->setTime(deadline);
         word.pendingTimer->setOneShot();
         return;
     }
-    word.pendingTimer = instance->eventLoop().addTimeEvent(
-        CLOCK_MONOTONIC, deadline, 1000, [ic, &word](EventSourceTime *timer, uint64_t) {
-            if (!ic->hasFocus() && word.focusBounce && word.sinceEdit() < std::chrono::milliseconds(150)) {
-                timer->setTime(now(CLOCK_MONOTONIC) + 10000);
-                timer->setOneShot();
-                return false;
-            }
-            flushPending(ic, word, ic->hasFocus());
-            return false;
-        });
+    word.pendingTimer = instance->eventLoop().addTimeEvent(CLOCK_MONOTONIC, deadline, 1000, [ic, &word](EventSourceTime* timer, uint64_t) {
+        if (!word.target.window && !ic->hasFocus() && word.focusBounce && word.sinceEdit() < std::chrono::milliseconds(150)) {
+            timer->setTime(now(CLOCK_MONOTONIC) + 10000);
+            timer->setOneShot();
+            return true;
+        }
+        return deliverPending(ic, word, timer);
+    });
 }
 
-void forwardBackspaces(InputContext *ic, glong count) {
+bool forwardBackspaces(InputContext* ic, Word& word, glong count) {
+    if (word.target.window) {
+        // A Wine game can consume only one Backspace per frame.
+        if (word.target.client == photon::XClient::Wine) {
+            word.queuedErases += count;
+            if (word.pendingActive)
+                return true;
+            --word.queuedErases;
+            count = 1;
+        }
+        for (glong i = 0; i < count; ++i) {
+            if (!ic->hasFocus() || !word.target.erase()) {
+                word.clearAll();
+                return false;
+            }
+        }
+        return true;
+    }
     const Key backspace(FcitxKey_BackSpace, KeyStates(), 22);
     for (glong i = 0; i < count; ++i) {
         ic->forwardKey(backspace, false);
         ic->forwardKey(backspace, true);
     }
+    return true;
 }
 
-uint64_t forwardWaitUs(InputContext *ic) {
+std::string_view appName(std::string_view name, bool ibus) {
+    constexpr std::string_view suffix = ".desktop";
+    if (name.size() >= suffix.size() && name.substr(name.size() - suffix.size()) == suffix)
+        name.remove_suffix(suffix.size());
+    if (ibus) {
+        const auto prefix = name.find("-im:");
+        if (prefix != name.npos)
+            name.remove_prefix(prefix + 4);
+        // Snap clients may repeat their name on either side of an underscore.
+        const auto separator = name.find('_');
+        if (separator != name.npos && name.substr(0, separator) == name.substr(separator + 1))
+            name = name.substr(0, separator);
+    }
+    return name;
+}
+
+bool reportsText(InputContext* ic) {
+    const auto& text = ic->surroundingText();
+    return ic->capabilityFlags().test(CapabilityFlag::SurroundingText) && text.isValid() && !text.text().empty();
+}
+
+bool isTerminalIC(InputContext* ic) {
+    if (ic->capabilityFlags().test(CapabilityFlag::Terminal))
+        return true;
+    if (reportsText(ic))
+        return false;
+    const std::string_view frontend = ic->frontend();
+    const auto             name     = appName(ic->program(), frontend == "ibus");
+    // Some toolkits omit terminal purpose, including kitty's GLFW client on X11.
+    if ((frontend == "ibus" && name == "GLFW_Application") || (frontend == "xim" && name == "xterm"))
+        return true;
+    for (const auto* terminal : {"org.kde.konsole", "konsole", "kitty", "Alacritty", "alacritty", "com.mitchellh.ghostty", "gnome-terminal-server", "xfce4-terminal", "kgx",
+                                 "ptyxis", "org.gnome.Ptyxis", "org.gnome.Console", "org.gnome.Terminal"})
+        if (name == terminal)
+            return true;
+    return false;
+}
+
+bool isGtk4(InputContext* ic) {
+    const std::string_view frontend = ic->frontend();
+    return (frontend == "dbus" && !ic->capabilityFlags().test(CapabilityFlag::KeyEventOrderFix)) || (frontend == "ibus" && ic->program().compare(0, 8, "gtk4-im:") == 0);
+}
+
+bool usesTerminalDel(InputContext* ic, std::string_view name, bool gtk4) {
+    // Alacritty pastes multi-character commits literally in bracketed paste mode.
+    if (ic->capabilityFlags().test(CapabilityFlag::Terminal))
+        return name != "Alacritty" && name != "alacritty";
+    const std::string_view frontend = ic->frontend();
+    if (frontend == "xim")
+        return name == "xterm";
+    if (gtk4 && (name == "kgx" || name == "ptyxis"))
+        return true;
+    return frontend == "ibus" && (name == "GLFW_Application" || name == "org.gnome.Ptyxis" || name == "org.gnome.Terminal" || name == "org.gnome.Console");
+}
+
+uint64_t forwardWaitUs(InputContext* ic, const Word& word) {
+    if (word.target.window)
+        return word.target.client == photon::XClient::Wine ? wineCommitUs : queuedForwardWaitUs;
     const std::string_view fe = ic->frontend();
     if (fe == "ibus")
         return ibusForwardWaitUs;
-    if (fe == "dbus")
-        return dbusForwardWaitUs;
+    if (fe == "dbus" || fe == "wayland" || fe == "wayland_v2" || fe == "fcitx4")
+        return queuedForwardWaitUs;
     return 0;
 }
 
 void erasePendingChar(Instance *instance, InputContext *ic, Word &word) {
     if (popUtf8Tail(word.pendingCommit, 1) == 0) {
         word.lastReplace = Clock::now();
-        forwardBackspaces(ic, 1);
-        schedulePending(instance, ic, word, forwardWaitUs(ic));
+        word.expectedCursor.reset();
+        if (forwardBackspaces(ic, word, 1))
+            schedulePending(instance, ic, word, forwardWaitUs(ic, word));
     }
 }
 
@@ -230,23 +354,6 @@ bool isGnomeShell(InputContext *ic) {
         return false;
     const auto &program = ic->program();
     return program == "gnome-shell" || program == "gnome-shell-overview";
-}
-
-bool isTerminalIC(InputContext *ic) {
-    const auto             caps     = ic->capabilityFlags();
-    const std::string_view frontend = ic->frontend();
-    const auto            &program  = ic->program();
-    const bool             hasText  = caps.test(CapabilityFlag::SurroundingText) && ic->surroundingText().isValid();
-    if (hasText)
-        return false;
-    if (caps.test(CapabilityFlag::Terminal))
-        return true;
-    const bool gtk4 = (frontend == "dbus" && !caps.test(CapabilityFlag::KeyEventOrderFix))
-        || (frontend == "ibus" && program.starts_with("gtk4-im:"));
-    if (gtk4 && (program == "ptyxis" || program == "kgx" || program == "gtk4-im:ptyxis" || program == "gtk4-im:kgx"))
-        return true;
-    return frontend == "ibus"
-        && (program == "org.gnome.Ptyxis.desktop" || program == "org.gnome.Console.desktop" || program == "org.gnome.Terminal.desktop");
 }
 
 bool startsVimCommand(std::string_view line) {
@@ -409,6 +516,14 @@ bool isBlankSurrounding(const std::string &text) {
     return true;
 }
 
+bool isFirefox(std::string_view name) {
+    for (const auto* browser : {"org.mozilla.firefox", "zen", "app.zen_browser.zen", "librewolf", "io.gitlab.librewolf-community", "waterfox", "net.waterfox.waterfox", "floorp",
+                                "one.ablaze.floorp", "mullvadbrowser", "mullvad-browser", "net.mullvad.MullvadBrowser", "icecat"})
+        if (name == browser)
+            return true;
+    return name.substr(0, 7) == "firefox";
+}
+
 bool hasAutofillSelection(InputContext *ic) {
     const auto &s = ic->surroundingText();
     if (!s.isValid() || s.cursor() == s.anchor())
@@ -425,8 +540,11 @@ bool hasAutofillSelection(InputContext *ic) {
         return false;
     if (ic->capabilityFlags().test(CapabilityFlag::Url))
         return true;
-    // Firefox's address bar omits CapabilityFlag::Url; match single-line selection running to text end.
-    return line.find('\n') == std::string::npos && end == static_cast<unsigned>(g_utf8_strlen(base, -1));
+    // Firefox and its forks omit the URL flag on their address bars.
+    if (line.find('\n') != std::string::npos || end != static_cast<unsigned>(g_utf8_strlen(base, -1)))
+        return false;
+    const auto name = appName(ic->program(), ic->frontend() == std::string_view("ibus"));
+    return isFirefox(name);
 }
 
 void show(InputContext *ic, const Word &word) {
@@ -454,9 +572,10 @@ void finish(InputContext *ic, Word &word, bool commit = true) {
 }
 
 // A cursor move must not turn the previous word into a deletion at a new location.
-bool matches(InputContext *ic, const std::string &old) {
+bool matches(InputContext* ic, const std::string& old, bool allowSelection = false) {
     const auto &s = ic->surroundingText();
-    if (!s.isValid() || s.cursor() != s.anchor()) return false;
+    if (!s.isValid() || (!allowSelection && s.cursor() != s.anchor()))
+        return false;
     const auto &line = s.text();
     const auto end = size_t(g_utf8_offset_to_pointer(line.c_str(), s.cursor()) - line.c_str());
     return end >= old.size() && line.compare(end - old.size(), old.size(), old) == 0;
@@ -504,7 +623,7 @@ bool deletePreviousWord(InputContext *ic) {
 }
 
 bool hasSurroundingCheck(InputContext *ic, const Word &word) {
-    if (word.canvasFallback)
+    if (word.target.window || word.canvasFallback || word.mode == Mode::Terminal || (word.mode == Mode::Backspace && isTerminalIC(ic)))
         return false;
     const bool hasText = ic->capabilityFlags().test(CapabilityFlag::SurroundingText) && ic->surroundingText().isValid();
     return hasText && (word.mode == Mode::Surrounding || ic->frontend() != std::string_view("ibus"));
@@ -548,6 +667,32 @@ bool popSeparatorForBackspace(InputContext *ic, Word &word) {
     return true;
 }
 
+void expectDeletion(InputContext* ic, Word& word, glong count) {
+    word.expectedCursor.reset();
+    const auto& s = ic->surroundingText();
+    if (word.target.window || word.pendingActive || !reportsText(ic) || count > s.cursor() || s.anchor() < s.cursor() || !matches(ic, word.text, true))
+        return;
+    const auto* base    = s.text().c_str();
+    const auto* begin   = g_utf8_offset_to_pointer(base, s.cursor() - count);
+    const auto* end     = g_utf8_offset_to_pointer(base, s.anchor());
+    word.expectedCursor = s.cursor() - count;
+    word.expectedBytes  = s.text().size() - (end - begin);
+}
+
+void deletionReported(InputContext* ic, Word& word) {
+    if (!word.pendingActive || !word.expectedCursor || !ic->hasFocus())
+        return;
+    const auto& s = ic->surroundingText();
+    if (!s.isValid() || s.cursor() != *word.expectedCursor || s.anchor() != s.cursor() || s.text().size() != word.expectedBytes)
+        return;
+    const auto elapsed = std::chrono::duration_cast<std::chrono::microseconds>(Clock::now() - word.lastReplace);
+    word.timing.observed(elapsed.count());
+    // Wayland can drop a commit made inside a surrounding text update.
+    word.expectedCursor.reset();
+    word.pendingTimer->setTime(now(CLOCK_MONOTONIC));
+    word.pendingTimer->setOneShot();
+}
+
 void replaceText(Instance *instance, InputContext *ic, Word &word, const std::string &next) {
     if (!word.inlineText) {
         size_t common = 0;
@@ -559,7 +704,7 @@ void replaceText(Instance *instance, InputContext *ic, Word &word, const std::st
         const bool useBackspace = word.mode == Mode::Backspace
             || (word.mode == Mode::Surrounding && !ic->capabilityFlags().test(CapabilityFlag::SurroundingText));
         if (useBackspace) {
-            const uint64_t    waitUs = forwardWaitUs(ic);
+            const uint64_t    waitUs = forwardWaitUs(ic, word);
             const std::string suffix = common < next.size() ? next.substr(common) : std::string();
             if (waitUs > 0 && (erase > 0 || word.pendingActive)) {
                 const bool wasPending = word.pendingActive;
@@ -567,11 +712,13 @@ void replaceText(Instance *instance, InputContext *ic, Word &word, const std::st
                 if (wasPending)
                     extraErase -= popUtf8Tail(word.pendingCommit, erase);
                 if (extraErase > 0) {
+                    expectDeletion(ic, word, extraErase);
                     if (!wasPending && hasAutofillSelection(ic))
                         ++extraErase;
                     word.lastReplace = Clock::now();
-                    forwardBackspaces(ic, extraErase);
-                    schedulePending(instance, ic, word, waitUs);
+                    if (!forwardBackspaces(ic, word, extraErase))
+                        return;
+                    schedulePending(instance, ic, word, word.expectedCursor ? word.timing.waitUs(waitUs) : waitUs);
                 }
                 word.pendingCommit += suffix;
             } else {
@@ -581,7 +728,8 @@ void replaceText(Instance *instance, InputContext *ic, Word &word, const std::st
                         ++count;
                     word.lastReplace = Clock::now();
                 }
-                forwardBackspaces(ic, count);
+                if (count && !forwardBackspaces(ic, word, count))
+                    return;
                 if (!suffix.empty()) {
                     word.lastCommit = Clock::now();
                     ic->commitString(suffix);
@@ -609,6 +757,7 @@ class Photon final : public InputMethodEngineV2 {
     FactoryFor<Word> words{[](InputContext &) { return new Word; }};
     SimpleAction method, macro, preferences;
     std::vector<ScopedConnection> connections;
+    std::unique_ptr<HandlerTableEntry<EventHandler>> surroundingWatcher;
     Instance *instance;
     Key wordBreakKey, deleteWordKey, restoreKey, toggleMacroKey, toggleMethodKey;
 
@@ -649,55 +798,97 @@ class Photon final : public InputMethodEngineV2 {
         return photon::Options{*settings.vni, *settings.freeTone, *settings.modern, *settings.w, *settings.brackets, *settings.toneFirst, *settings.autoRestore}.flags(raw);
     }
 
-    void begin(InputContext* ic, Word& word) const {
-        word.mode = static_cast<Mode>(*settings.mode);
-        for (const auto& rule : *settings.apps) {
-            if (*rule.key != ic->program())
-                continue;
-            if (*rule.value == "Auto")
-                word.mode = Mode::Auto;
-            else if (*rule.value == "Preedit")
-                word.mode = Mode::Preedit;
-            else if (*rule.value == "Backspace")
-                word.mode = Mode::Backspace;
-            else if (*rule.value == "Direct")
-                word.mode = Mode::Surrounding;
-            break;
+    static bool mayHostTerminal(std::string_view name) {
+        if (isFirefox(name))
+            return true;
+        for (std::string_view app : {"code", "codium", "vscodium", "cursor", "windsurf", "antigravity", "epiphany", "org.gnome.Epiphany", "orca", "vaultid", "chromium",
+                                     "google-chrome", "brave", "microsoft-edge"})
+            if (name == app || (name.size() > app.size() && name.substr(0, app.size()) == app && name[app.size()] == '-'))
+                return true;
+        return false;
+    }
+
+    static bool useWebPreedit(InputContext* ic, Word& word, std::string_view name) {
+        const auto caps = ic->capabilityFlags();
+        if (!caps.test(CapabilityFlag::Preedit) || !caps.test(CapabilityFlag::SurroundingText) || caps.test(CapabilityFlag::Url) || !ic->surroundingText().isValid() ||
+            !mayHostTerminal(name))
+            return false;
+        if (!isBlankSurrounding(ic->surroundingText().text())) {
+            word.resetWebField();
+            return false;
         }
+        // Empty reports immediately after a commit can also be a slow editor.
+        if ((word.canvasFallback || word.hiddenReport) && word.hiddenSince != Clock::time_point{} && Clock::now() - word.hiddenSince >= std::chrono::milliseconds(60))
+            word.webTerminal = true;
+        if (word.hiddenSince == Clock::time_point{})
+            word.hiddenSince = Clock::now();
+        return word.webTerminal && !word.pendingActive;
+    }
+
+    Mode configuredMode(std::string_view program, std::string_view frontend, std::string_view name) const {
+        const Pair* match = nullptr;
+        for (const auto& rule : *settings.apps) {
+            if (*rule.key == program) {
+                match = &rule;
+                break;
+            }
+            if (!match && !name.empty() && appName(*rule.key, frontend == "ibus") == name)
+                match = &rule;
+        }
+        if (match) {
+            const auto& value = *match->value;
+            if (value == "Auto")
+                return Mode::Auto;
+            else if (value == "Preedit")
+                return Mode::Preedit;
+            else if (value == "Backspace")
+                return Mode::Backspace;
+            else if (value == "Direct")
+                return Mode::Surrounding;
+        }
+        return static_cast<Mode>(*settings.mode);
+    }
+
+    void begin(InputContext* ic, Word& word) const {
         const auto             caps     = ic->capabilityFlags();
         const std::string_view frontend = ic->frontend();
         const auto&            program  = ic->program();
-        const bool             gtk4       = (frontend == "dbus" && !caps.test(CapabilityFlag::KeyEventOrderFix)) || (frontend == "ibus" && program.starts_with("gtk4-im:"));
-        const bool             hasText    = caps.test(CapabilityFlag::SurroundingText) && ic->surroundingText().isValid();
-        const bool             gnomeShell = isGnomeShell(ic);
-        // GTK4 drops the terminal purpose for VTE, and ignores forwarded keys.
-        const bool vte = !hasText &&
-            ((gtk4 && (program == "ptyxis" || program == "kgx" || program == "gtk4-im:ptyxis" || program == "gtk4-im:kgx")) ||
-             (frontend == "ibus" && (program == "org.gnome.Ptyxis.desktop" || program == "org.gnome.Console.desktop" || program == "org.gnome.Terminal.desktop")));
-        const bool noKeys = gtk4 || gnomeShell || frontend == "xim" || (frontend == "fcitx4" && !(caps & CapabilityFlags{CapabilityFlag::FormattedPreedit, CapabilityFlag::SurroundingText}));
-        // DEL commits fail to erase text in KGX through GNOME Shell.
-        const bool shellConsole = frontend == "ibus" && program == "org.gnome.Console.desktop";
-        const bool terminalDel  = vte || (caps.test(CapabilityFlag::Terminal) && !hasText && program != "Alacritty" && program != "alacritty");
-        if (word.mode == Mode::Auto) {
-            // GNOME Shell's ibus bridge has async/broken deleteSurroundingText in Chromium contenteditable,
-            // while GNOME Shell's own ClutterText ignores forwarded keys and handles SurroundingText in-process.
-            if (hasText && (frontend != "ibus" || gnomeShell) && !word.canvasFallback)
-                word.mode = Mode::Surrounding;
-            else if (program.starts_with("SDL") || (shellConsole && caps.test(CapabilityFlag::Preedit)))
+        const auto             name     = appName(program, frontend == "ibus");
+        word.mode                       = configuredMode(program, frontend, name);
+        if (!word.pendingActive)
+            word.target = {};
+        const bool hasText = caps.test(CapabilityFlag::SurroundingText) && ic->surroundingText().isValid();
+        if (word.mode == Mode::Auto || word.mode == Mode::Backspace) {
+            const auto client = photon::xClient(frontend, name);
+            if (client != photon::XClient::None) {
+                if (!word.pendingActive)
+                    word.target = photon::focusedTarget(client);
+                word.inlineText = !word.target.window;
+                word.mode       = word.inlineText ? Mode::Preedit : Mode::Backspace;
+                return;
+            }
+            if (word.mode == Mode::Auto && useWebPreedit(ic, word, name)) {
+                word.inlineText = true;
                 word.mode = Mode::Preedit;
-            else if (terminalDel)
+                return;
+            }
+            const bool gtk4     = isGtk4(ic);
+            const bool terminal = isTerminalIC(ic);
+            // GPUI draws forwarded keys and commits together. Other XIM clients may reorder them.
+            const bool gpui   = name == "zed-editor" || name == ".zed-editor-wrapped" || name == "zed" || name == "teams";
+            const bool noKeys = gtk4 || isGnomeShell(ic) || (frontend == "xim" && !gpui) ||
+                (frontend == "fcitx4" && !(caps & CapabilityFlags{CapabilityFlag::FormattedPreedit, CapabilityFlag::SurroundingText}));
+            // KGX behind GNOME Shell ignores DEL. SDL only consumes commits and preedit.
+            if (name.substr(0, 3) == "SDL" || (terminal && frontend == "ibus" && name == "org.gnome.Console" && caps.test(CapabilityFlag::Preedit)))
+                word.mode = Mode::Preedit;
+            else if (terminal && usesTerminalDel(ic, name, gtk4))
                 word.mode = Mode::Terminal;
-            else if (noKeys)
-                word.mode = Mode::Preedit;
-            else
+            else if (terminal && frontend == "dbus" && (name == "org.kde.konsole" || name == "konsole"))
                 word.mode = Mode::Backspace;
-        } else if (word.mode == Mode::Backspace) {
-            if (program.starts_with("SDL") || (shellConsole && !hasText && caps.test(CapabilityFlag::Preedit)))
+            else if (hasText && !terminal && !word.canvasFallback && (noKeys || (word.mode == Mode::Auto && frontend != "ibus")))
                 word.mode = Mode::Surrounding;
-            else if (terminalDel)
-                word.mode = Mode::Terminal;
-            else if (noKeys)
-                word.mode = Mode::Surrounding;
+            else
+                word.mode = noKeys ? Mode::Preedit : Mode::Backspace;
         }
         word.inlineText = word.mode == Mode::Preedit || (word.mode == Mode::Surrounding && !hasText);
     }
@@ -709,6 +900,9 @@ class Photon final : public InputMethodEngineV2 {
             if (key.empty() || row.value->empty()) continue;
             bool match = *settings.exact ? key == word.keys : !g_ascii_strcasecmp(key.c_str(), word.keys.c_str());
             if (match) {
+                // Newlines in a shell commit can execute a command.
+                if (row.value->find_first_of("\r\n") != std::string::npos && (word.webTerminal || isTerminalIC(ic)))
+                    return false;
                 replaceText(instance, ic, word, *row.value);
                 return true;
             }
@@ -719,6 +913,17 @@ class Photon final : public InputMethodEngineV2 {
 public:
     explicit Photon(Instance *owner) : instance(owner) {
         instance->inputContextManager().registerProperty("PhotonVNKeyState", &words);
+        surroundingWatcher = instance->watchEvent<EventType::InputContextSurroundingTextUpdated>(EventWatcherPhase::PostInputMethod, [this](SurroundingTextUpdatedEvent& event) {
+            auto* ic   = event.inputContext();
+            auto& word = *ic->propertyFor(&words);
+            if (word.hiddenSince != Clock::time_point{} && ic->surroundingText().isValid()) {
+                if (!isBlankSurrounding(ic->surroundingText().text()))
+                    word.resetWebField();
+                else if (word.lastCommit >= word.hiddenSince)
+                    word.hiddenReport = true;
+            }
+            deletionReported(ic, word);
+        });
         auto &ui = instance->userInterfaceManager();
         ui.registerAction("photon-vnkey-method", &method);
         ui.registerAction("photon-vnkey-macro", &macro);
@@ -770,7 +975,8 @@ public:
         word.focusBounce = false;
         if (!keepBounce) {
             word.clearAll();
-            word.canvasFallback = false;
+            word.timing = {};
+            word.resetWebField();
         }
         for (auto *action : {&method, &macro, &preferences})
             ic->statusArea().addAction(StatusGroup::InputMethod, action);
@@ -799,6 +1005,10 @@ public:
         auto *ic = event.inputContext();
         auto &word = *ic->propertyFor(&words);
         word.pendingTapSym = FcitxKey_None;
+        if (word.target.window && event.type() == EventType::InputContextFocusOut) {
+            word.clearAll();
+            return;
+        }
         // Web editors (Chromium, Lexical, Google Docs) briefly toggle focus on commit or BackSpace.
         if (event.type() == EventType::InputContextFocusOut && !word.inlineText && !isGnomeShell(ic)
             && (word.mode == Mode::Backspace || word.mode == Mode::Surrounding)
@@ -839,6 +1049,7 @@ public:
             return;
         }
         if (ic->capabilityFlags() & CapabilityFlag::PasswordOrSensitive) {
+            word.resetWebField();
             word.pendingTapSym = FcitxKey_None;
             word.clearPending();
             finish(ic, word, false);
@@ -884,7 +1095,7 @@ public:
         const int  vMode = *settings.vimMode;
         if (vMode == 0 && word.vim.autoVim)
             word.vim.leaveAuto();
-        if (vMode == 1 && !word.vim.autoVim && isTerminalIC(ic)) {
+        if (vMode == 1 && !word.vim.autoVim && (word.webTerminal || isTerminalIC(ic))) {
             if (sym == FcitxKey_Return || sym == FcitxKey_KP_Enter) {
                 std::string_view trimmed = word.vim.shellLine;
                 while (!trimmed.empty() && (trimmed.front() == ' ' || trimmed.front() == '\t'))
@@ -979,7 +1190,7 @@ public:
                 }
                 return;
             }
-            if ((ic->frontend() != std::string_view("ibus") || isGnomeShell(ic)) && deletePreviousWord(ic)) {
+            if (!word.target.window && (ic->frontend() != std::string_view("ibus") || isGnomeShell(ic)) && deletePreviousWord(ic)) {
                 popHistoryWord(word);
                 event.filterAndAccept();
                 return;
@@ -987,7 +1198,7 @@ public:
             const auto             caps         = ic->capabilityFlags();
             const std::string_view frontend     = ic->frontend();
             const auto&            program      = ic->program();
-            const bool             shellConsole = frontend == "ibus" && program == "org.gnome.Console.desktop";
+            const bool             shellConsole = frontend == "ibus" && appName(program, true) == "org.gnome.Console";
             if (!shellConsole && (word.mode == Mode::Terminal || caps.test(CapabilityFlag::Terminal))) {
                 popHistoryWord(word);
                 ic->commitString("\x17");
@@ -1025,13 +1236,28 @@ public:
             }
             return;
         }
-        if (word.canvasFallback && ic->surroundingText().isValid() && !isBlankSurrounding(ic->surroundingText().text()))
-            word.canvasFallback = false;
-        if (!word.inlineText && !word.text.empty() && hasSurroundingCheck(ic, word) && !matches(ic, word.text)) {
+        const auto& surrounding = ic->surroundingText();
+        const bool  selection   = !word.inlineText && !word.pendingActive && ic->capabilityFlags().test(CapabilityFlag::SurroundingText) && surrounding.isValid() &&
+            surrounding.cursor() != surrounding.anchor();
+        if (selection) {
+            if (!word.text.empty() && !isGtk4(ic) && !isGnomeShell(ic) && hasAutofillSelection(ic) && matches(ic, word.text, true)) {
+                if (sym == FcitxKey_BackSpace)
+                    return;
+                word.mode = Mode::Backspace;
+            } else {
+                word.clearAll();
+                if (sym == FcitxKey_BackSpace)
+                    return;
+            }
+        }
+        if (surrounding.isValid() && !isBlankSurrounding(surrounding.text())) {
+            word.resetWebField();
+        }
+        if (!selection && !word.pendingActive && !word.inlineText && !word.text.empty() && hasSurroundingCheck(ic, word) && !matches(ic, word.text)) {
             const auto &s = ic->surroundingText();
             // Canvas editors (Google Docs/Sheets/Slides) clear their hidden contenteditable right after a commit.
-            if (word.mode == Mode::Surrounding && !isGnomeShell(ic) && sym != FcitxKey_Return
-                && g_utf8_strlen(word.text.c_str(), -1) == 1 && s.isValid() && isBlankSurrounding(s.text())) {
+            if (word.mode == Mode::Surrounding && !isGnomeShell(ic) && !isGtk4(ic) && sym != FcitxKey_Return && g_utf8_strlen(word.text.c_str(), -1) == 1 && s.isValid() &&
+                isBlankSurrounding(s.text())) {
                 word.canvasFallback = true;
                 word.mode           = Mode::Backspace;
             } else {
@@ -1039,17 +1265,6 @@ public:
             }
         }
         auto chEdit = ch;
-        // Let BackSpace clear an active address-bar autocomplete selection without erasing the last typed letter.
-        if (sym == FcitxKey_BackSpace && !word.inlineText && !word.pendingActive && hasAutofillSelection(ic))
-            return;
-        // BackSpace on any other selection deletes the highlighted range, invalidating active word state.
-        if (sym == FcitxKey_BackSpace && !word.inlineText && !word.pendingActive
-            && ic->capabilityFlags().test(CapabilityFlag::SurroundingText)
-            && ic->surroundingText().isValid()
-            && ic->surroundingText().cursor() != ic->surroundingText().anchor()) {
-            word.clearAll();
-            return;
-        }
         // A terminal must see the command before Return, including for live completion.
         if (word.commandLength) {
             if (sym == FcitxKey_BackSpace) {

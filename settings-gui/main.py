@@ -58,10 +58,9 @@ def save_ibus(data):
         if not ok:
             settings.revert()
             return False
-    if "TypingMode" in data:
-        if not settings.set_boolean("direct", int(data["TypingMode"]) != 3):
-            settings.revert()
-            return False
+    if "TypingMode" in data and not settings.set_boolean("direct", int(data["TypingMode"]) != 3):
+        settings.revert()
+        return False
     if "Shortcuts" in data:
         pairs = rows(data["Shortcuts"])
         if not settings.set_value("shortcuts", GLib.Variant("a(ss)", pairs)):
@@ -169,21 +168,63 @@ def group(page, title=""):
     return section
 
 
+STYLE = """
+.photon-settings .navigation-sidebar row {
+    border-radius: 4px;
+    border: 1px solid transparent;
+}
+.photon-settings .navigation-sidebar row:selected {
+    background-color: alpha(@accent_bg_color, 0.16);
+    border-color: alpha(@accent_bg_color, 0.75);
+    color: @window_fg_color;
+}
+.photon-settings .navigation-sidebar row:selected image {
+    color: @accent_color;
+}
+.photon-settings .boxed-list {
+    border-radius: 5px;
+    box-shadow: 0 0 0 1px alpha(@window_fg_color, 0.15);
+}
+.photon-settings .boxed-list > row {
+    min-height: 48px;
+}
+.photon-settings button:not(.circular) {
+    border-radius: 4px;
+}
+.photon-settings .dialog-actions button {
+    min-width: 72px;
+}
+"""
+
+
+def setup_style(app):
+    provider = Gtk.CssProvider()
+    if hasattr(provider, "load_from_string"):
+        provider.load_from_string(STYLE)
+    else:
+        provider.load_from_data(STYLE.encode())
+    Gtk.StyleContext.add_provider_for_display(
+        Gdk.Display.get_default(), provider, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION
+    )
+
+
 class Window(Adw.ApplicationWindow):
     def __init__(self, app, data):
-        super().__init__(application=app, title="Photon VNKey", default_width=660, default_height=560)
-        if IBUS:
-            self.set_title("Photon VNKey · IBus")
+        super().__init__(application=app, title="Cài đặt Photon VNKey", default_width=828, default_height=580)
+        self.add_css_class("photon-settings")
         self.set_icon_name("ibus-photon-vnkey" if IBUS else "local.photon.VNKey.Settings")
         self.overlay = Adw.ToastOverlay()
-        self.view = Adw.NavigationView()
-        self.overlay.set_child(self.view)
+        self.stack = Gtk.Stack(hexpand=True, vexpand=True)
+        self.sidebar = Gtk.ListBox(css_classes=["navigation-sidebar"])
+        self.overlay.set_child(self.layout())
         self.set_content(self.overlay)
         self.controls = {}
         self.hotkeys = {}
         self.hotkey_buttons = {}
         self.recording_key = None
         self.pending_mod = None
+        self.sections = {}
+        self.drafts = {}
         self.tables = {k: rows(data.get(k)) for k in ("Shortcuts", "Applications")}
         self.initial = data
 
@@ -193,38 +234,22 @@ class Window(Adw.ApplicationWindow):
         key_ctrl.connect("key-released", self.on_key_released)
         self.add_controller(key_ctrl)
 
-        stack = Adw.ViewStack()
-        general = Adw.PreferencesPage()
-        typing = Adw.PreferencesPage()
-        hotkeys_page = Adw.PreferencesPage()
-        stack.add_titled_with_icon(general, "general", "Chung", "preferences-system-symbolic")
-        stack.add_titled_with_icon(typing, "typing", "Quy tắc", "input-keyboard-symbolic")
-        stack.add_titled_with_icon(hotkeys_page, "hotkeys", "Phím tắt", "preferences-desktop-keyboard-shortcuts-symbolic")
+        general = self.page("general", "Chung", "preferences-system-symbolic")
+        typing = self.page("typing", "Quy tắc", "document-edit-symbolic")
+        theme = Gtk.IconTheme.get_for_display(self.get_display())
+        hotkey_icon = "preferences-desktop-keyboard-shortcut-symbolic"
+        if not theme.has_icon(hotkey_icon):
+            hotkey_icon = "preferences-desktop-keyboard-symbolic" if theme.has_icon("preferences-desktop-keyboard-symbolic") else "input-keyboard-symbolic"
+        hotkeys_page = self.page("hotkeys", "Phím tắt", hotkey_icon)
+        self.table_page("Shortcuts", "Gõ tắt", "insert-text-symbolic")
+        if not IBUS:
+            self.table_page("Applications", "Ứng dụng", "applications-system-symbolic")
 
-        header = Adw.HeaderBar(title_widget=Adw.ViewSwitcher(stack=stack, policy=Adw.ViewSwitcherPolicy.WIDE))
-        header.pack_start(button("edit-undo-symbolic", "Đặt lại tùy chọn", self.reset))
-        save = Gtk.Button(label="Lưu", css_classes=["suggested-action"])
-        save.connect("clicked", self.save)
-        header.pack_end(save)
-
-        toolbar = Adw.ToolbarView(content=stack)
-        toolbar.add_top_bar(header)
-        page = Adw.NavigationPage(title="Photon VNKey", child=toolbar)
-
-        basic = group(general)
+        basic = group(general, "Bộ gõ")
         self.option(basic, "VNI", "Kiểu gõ", ["Telex", "VNI"])
         self.option(basic, "TypingMode", "Chế độ gõ", MODES)
-
-        actions = group(general)
-        self.option(actions, "MacrosEnabled", "Gõ tắt")
-        action_rows = [("Shortcuts", "Bảng gõ tắt")]
         if not IBUS:
-            action_rows.append(("Applications", "Theo ứng dụng"))
-        for key, title in action_rows:
-            row = Adw.ActionRow(title=title, activatable=True)
-            row.add_suffix(Gtk.Image(icon_name="go-next-symbolic"))
-            row.connect("activated", lambda _, k=key, t=title: self.edit(k, t))
-            actions.add(row)
+            self.option(basic, "VimMode", "Chế độ Vim", ["Tắt", "Tự động (Terminal)", "Luôn bật"])
 
         marking = group(typing, "Quy tắc bỏ dấu")
         self.option(marking, "FreeMarking", "Bỏ dấu tự do")
@@ -232,12 +257,10 @@ class Window(Adw.ApplicationWindow):
         self.option(marking, "WMode", "W → ư", ["Tắt", "Trừ đầu từ", "Luôn bật"])
         self.option(marking, "Brackets", "[ ] → ơ ư")
 
-        editing = group(typing, "Xóa &amp; khôi phục")
+        editing = group(general, "Xóa &amp; khôi phục")
         self.option(editing, "BackspaceRemovesTone", "Backspace xóa dấu trước")
         self.option(editing, "AutoRestore", "Tự khôi phục từ tiếng Anh")
         self.option(editing, "CommitOnReset", "Giữ chữ Preedit khi bấm chuột")
-        if not IBUS:
-            self.option(editing, "VimMode", "Chế độ Vim", ["Tắt", "Tự động (Terminal)", "Luôn bật"])
 
         hotkey_group = group(hotkeys_page, "Phím tắt điều khiển")
         hotkey_group.set_description("Bấm vào nút phím tắt rồi nhấn phím hoặc tổ hợp phím mới để gán.")
@@ -246,7 +269,8 @@ class Window(Adw.ApplicationWindow):
 
         self.controls["VNI"].connect("notify::selected", self.toggle_telex)
         self.toggle_telex()
-        self.view.add(page)
+        self.sidebar.connect("row-selected", self.select_page)
+        self.sidebar.select_row(self.sections["general"])
 
     def add_hotkey_row(self, parent, key, title, subtitle):
         value = str(self.initial.get(key, DEFAULTS[key]))
@@ -314,18 +338,71 @@ class Window(Adw.ApplicationWindow):
             self.set_hotkey(self.recording_key, spec)
         return True
 
-    def page(self, title):
+    def layout(self):
         header = Adw.HeaderBar()
+        header.add_css_class("flat")
+        header.set_title_widget(Adw.WindowTitle(title=self.get_title()))
+
+        side = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, width_request=186)
+        side.add_css_class("sidebar")
+        side.append(self.sidebar)
+        brand = Gtk.Box(spacing=10, valign=Gtk.Align.END, vexpand=True)
+        brand.set_margin_start(16)
+        brand.set_margin_bottom(16)
+        theme = Gtk.IconTheme.get_for_display(self.get_display())
+        icon = self.get_icon_name() if theme.has_icon(self.get_icon_name()) else "input-keyboard-symbolic"
+        brand.append(Gtk.Image(icon_name=icon, pixel_size=32))
+        labels = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+        labels.append(Gtk.Label(label="Photon VNKey", xalign=0, css_classes=["heading"]))
+        labels.append(Gtk.Label(label="IBus" if IBUS else "Fcitx5", xalign=0, css_classes=["dim-label", "caption"]))
+        brand.append(labels)
+        side.append(brand)
+
+        body = Gtk.Box()
+        body.append(side)
+        body.append(Gtk.Separator(orientation=Gtk.Orientation.VERTICAL))
+        body.append(self.stack)
+
+        footer = Gtk.Box(css_classes=["dialog-actions"], spacing=8, margin_top=10, margin_bottom=10, margin_start=12, margin_end=12)
+        reset = Gtk.Button(label="Mặc định", tooltip_text="Đặt lại tùy chọn, giữ nguyên các bảng")
+        reset.connect("clicked", self.reset)
+        footer.append(reset)
+        footer.append(Gtk.Box(hexpand=True))
+        cancel = Gtk.Button(label="Hủy")
+        cancel.connect("clicked", lambda _: self.close())
+        footer.append(cancel)
+        save = Gtk.Button(label="Lưu", css_classes=["suggested-action"])
+        save.connect("clicked", self.save)
+        footer.append(save)
+
+        layout = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+        for child in (header, Gtk.Separator(), body, Gtk.Separator(), footer):
+            layout.append(child)
+        return layout
+
+    def page(self, name, title, icon):
         content = Adw.PreferencesPage()
-        toolbar = Adw.ToolbarView(content=content)
-        toolbar.add_top_bar(header)
-        return Adw.NavigationPage(title=title, child=toolbar), header, content
+        self.stack.add_titled(content, name, title)
+        label = Gtk.Box(spacing=12, margin_start=6, margin_end=6, margin_top=6, margin_bottom=6)
+        label.append(Gtk.Image(icon_name=icon, pixel_size=18))
+        label.append(Gtk.Label(label=title))
+        row = Gtk.ListBoxRow(child=label)
+        row.set_name(name)
+        self.sections[name] = row
+        self.sidebar.append(row)
+        return content
+
+    def select_page(self, _sidebar, row):
+        if row is None:
+            return
+        if self.recording_key:
+            self.toggle_record(self.recording_key)
+        self.stack.set_visible_child_name(row.get_name())
 
     def option(self, parent, key, title, choices=None):
         row = combo(title, choices) if choices else Adw.SwitchRow(title=title)
-        previous = self.controls.get(key)
         self.controls[key] = row
-        value = previous.get_active() if previous else self.initial.get(key, DEFAULTS[key])
+        value = self.initial.get(key, DEFAULTS[key])
         self.set_value(row, int(value) if key in ("WMode", "TypingMode", "VimMode") else str(value) == "True")
         if isinstance(parent, Adw.ExpanderRow):
             parent.add_row(row)
@@ -356,15 +433,19 @@ class Window(Adw.ApplicationWindow):
     def toast(self, text):
         self.overlay.add_toast(Adw.Toast(title=text))
 
-    def edit(self, key, title):
-        page, header, content = self.page(title)
+    def table_page(self, key, title, icon):
+        content = self.page(key, title, icon)
         table = self.tables[key]
-        form = group(content)
         macro = key == "Shortcuts"
         if macro:
-            self.option(form, "CaseSensitive", "Phân biệt hoa thường")
-        name = Adw.EntryRow(title="Viết tắt" if macro else "Tên ứng dụng (vd. firefox)")
+            options = group(content, "Gõ tắt")
+            self.option(options, "MacrosEnabled", "Bật gõ tắt")
+            self.option(options, "CaseSensitive", "Phân biệt hoa thường")
+        form = group(content, "Bảng gõ tắt" if macro else "Chế độ gõ theo ứng dụng")
+        name = Adw.EntryRow(title="Viết tắt" if macro else "Tên ứng dụng")
         value = Adw.EntryRow(title="Thay bằng") if macro else combo("Chế độ", MODES)
+        if not macro:
+            form.set_description("Dùng tên chương trình, ví dụ firefox hoặc org.kde.konsole.")
         form.add(name)
         form.add(value)
         listing = group(content)
@@ -387,15 +468,15 @@ class Window(Adw.ApplicationWindow):
             table.remove(item)
             redraw()
 
-        def add(_):
+        def add(_=None):
             left = name.get_text().strip()
             right = value.get_text() if macro else MODE_KEYS[value.get_selected()]
             if not left or not right.strip():
                 self.toast("Nhập đủ hai trường")
-                return
+                return False
             if macro and (not left.isascii() or not left.isalpha() or len(left) > 64):
                 self.toast("Dùng 1–64 chữ cái a–z")
-                return
+                return False
             table[:] = [(k, v) for k, v in table if k != left]
             table.append((left, right))
             name.set_text("")
@@ -403,13 +484,26 @@ class Window(Adw.ApplicationWindow):
                 value.set_text("")
             redraw()
             name.grab_focus()
+            return True
 
-        header.pack_end(button("list-add-symbolic", "Thêm hoặc cập nhật", add))
+        def finish_draft():
+            if not name.get_text() and not (macro and value.get_text()):
+                return True
+            return add()
+
+        self.drafts[self.sections[key]] = finish_draft
+        submit = Gtk.Button(label="Thêm", tooltip_text="Thêm hoặc cập nhật")
+        submit.connect("clicked", add)
+        form.set_header_suffix(submit)
+        (value if macro else name).connect("entry-activated", add)
         redraw()
-        self.view.push(page)
 
     def save(self, *_):
-        result = {"CaseSensitive": str(self.initial.get("CaseSensitive", True)) == "True"}
+        for row, finish in self.drafts.items():
+            if not finish():
+                self.sidebar.select_row(row)
+                return
+        result = {}
         for key, row in self.controls.items():
             if isinstance(row, Adw.ComboRow):
                 result[key] = row.get_selected() if key in ("WMode", "TypingMode", "VimMode") else bool(row.get_selected())
@@ -444,5 +538,6 @@ def activate(app):
 if __name__ == "__main__":
     app_id = "local.photon.VNKey.IBus.Settings" if IBUS else "local.photon.VNKey.Settings"
     app = Adw.Application(application_id=app_id)
+    app.connect("startup", setup_style)
     app.connect("activate", activate)
     sys.exit(app.run(sys.argv))

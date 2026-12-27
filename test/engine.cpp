@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "../src/engine.h"
+#include "../src/input-timing.h"
 #include <fcitx/action.h>
 #include <fcitx/statusarea.h>
 #include <fcitx/addonmanager.h>
@@ -72,9 +73,14 @@ struct Field final : InputContext {
     void updatePreeditImpl() override {}
 };
 
-int main() {
-    char root[] = "/tmp/pv-test-XXXXXX";
-    check(mkdtemp(root) != nullptr,"temp directory");
+#ifdef PHOTON_TEST_X11
+#include "x11-input.h"
+#endif
+
+int main(int argc, char** args) {
+    auto        path = (std::filesystem::temp_directory_path() / "pv-test-XXXXXX").string();
+    const char* root = mkdtemp(path.data());
+    check(root != nullptr, "temp directory");
     setenv("HOME",root,1);
     setenv("XDG_CONFIG_HOME",root,1);
     setenv("XDG_DATA_HOME",root,1);
@@ -87,6 +93,25 @@ int main() {
     std::unique_ptr<InputMethodEngine> engine(createPhoton(&instance));
     Field field(instance);
     InputMethodEntry entry("photon-vnkey","Photon VNKey","vi","photon-vnkey");
+#ifdef PHOTON_TEST_X11
+    if (argc == 2) {
+        const auto result = testXInput(instance, *engine, entry, args[1]);
+        std::filesystem::remove_all(root);
+        return result;
+    }
+#endif
+    photon::InputTiming timing;
+    check(timing.waitUs(20000) == 20000, "initial delay");
+    timing.observed(15000);
+    check(timing.waitUs(20000) == 30000, "delay includes report jitter");
+    timing.timeout(30000);
+    check(timing.waitUs(20000) == 60000, "missing report increases the delay");
+    timing.observed(200000);
+    check(timing.waitUs(20000) == 120000, "delay has a ceiling");
+    for (int i = 0; i < 6; ++i)
+        timing.observed(1000);
+    check(timing.waitUs(20000) == 8000, "fast reports retire old delays");
+
     InputContextEvent activate(&field,EventType::InputContextFocusIn);
     engine->activate(entry,activate);
     auto menu = field.statusArea().actions(StatusGroup::InputMethod);
@@ -199,6 +224,33 @@ int main() {
             check(event.accepted(), "terminal accepts Telex keys");
         }
     };
+    auto sendText = [&](Field& app, const std::string& keys) {
+        for (char c : keys) {
+            KeyEvent event(&app, Key(static_cast<KeySym>(c)), false);
+            engine->keyEvent(entry, event);
+            if (!event.accepted())
+                app.line += c;
+        }
+    };
+    for (auto [name, frontend] : {std::pair{"xterm", "xim"}, {"GLFW_Application", "ibus"}, {"gtk4-im:kgx_kgx.desktop", "ibus"}}) {
+        Field term(instance, name, frontend);
+        typeInTerminal(term, "aw");
+        check(term.line == "a\x7fă" && !term.presses, std::string(name) + " erases through the PTY");
+    }
+    for (const auto* frontend : {"wayland", "wayland_v2"}) {
+        Field term(instance, "kitty", frontend);
+        term.setCapabilityFlags(CapabilityFlags{CapabilityFlag::Terminal, CapabilityFlag::SurroundingText, CapabilityFlag::Preedit});
+        sendText(term, "daau");
+        check(term.line == "da\x7fâu" && !term.deletions, "Terminal purpose overrides empty surrounding text");
+    }
+    {
+        Field zed(instance, "zed-editor", "xim");
+        typeInTerminal(zed, "aw");
+        check(zed.line == "ă" && zed.presses == 1, "GPUI receives Backspace and commit together");
+        Field game(instance, "SDL_App", "ibus");
+        typeInTerminal(game, "aw");
+        check(game.line.empty() && !game.presses && game.inputPanel().clientPreedit().toString() == "ă", "SDL keeps preedit");
+    }
     for (const auto* program : {"ptyxis", "kgx"}) {
         Field terminal(instance, program, "dbus");
         typeInTerminal(terminal, "aw");
@@ -234,6 +286,23 @@ int main() {
         fbSearch.setCapabilityFlags(CapabilityFlags{CapabilityFlag::Preedit, CapabilityFlag::FormattedPreedit, CapabilityFlag::SurroundingText, CapabilityFlag::KeyEventOrderFix});
         Field selApp(instance, "firefox", "ibus");
         selApp.setCapabilityFlags(CapabilityFlags{CapabilityFlag::Preedit, CapabilityFlag::SurroundingText});
+        Field                            browser(instance, "chromium", "wayland_v2");
+        std::unique_ptr<EventSourceTime> reportCheck;
+        Field                            webBrowser(instance, "gtk3-im:firefox", "ibus");
+        Field                            webTerminal(instance, "code", "wayland");
+        Field                            address(instance, "org.mozilla.firefox.desktop", "wayland");
+        Field                            document(instance, "soffice", "ibus");
+        Field                            privateField(instance, "firefox", "ibus");
+        Field                            editor(instance, "sublime_text", "dbus");
+        editor.setCapabilityFlags(CapabilityFlags{CapabilityFlag::SurroundingText, CapabilityFlag::Preedit, CapabilityFlag::KeyEventOrderFix});
+        Field konsole(instance, "org.kde.konsole", "wayland");
+        konsole.setCapabilityFlags(
+            CapabilityFlags{CapabilityFlag::Preedit, CapabilityFlag::FormattedPreedit, CapabilityFlag::ClientUnfocusCommit, CapabilityFlag::SurroundingText});
+        auto konsoleKey = [&](KeySym sym) {
+            KeyEvent event(&konsole, Key(sym), false);
+            engine->keyEvent(entry, event);
+            return event.accepted();
+        };
         int                                tgCommitsBefore = 0;
         std::vector<std::function<void()>> steps           = {
             // Step 0: Telegram huyfnh (deferred commit + rapid follow-up batching).
@@ -479,6 +548,87 @@ int main() {
                 }
                 check(geminiDelayed.line == "ơr", "delayed FocusIn clears active word: " + geminiDelayed.line);
             },
+            [&]() {
+                for (char c : std::string("da"))
+                    check(konsoleKey(static_cast<KeySym>(c)), "Konsole accepts direct input");
+                check(konsole.line == "da" && konsole.inputPanel().clientPreedit().empty(), "Konsole commits immediately");
+                for (char c : std::string("au"))
+                    check(konsoleKey(static_cast<KeySym>(c)), "Konsole accepts Telex replacement");
+                check(konsole.line == "d" && konsole.presses == 1 && konsole.releases == 1 && !konsole.deletions, "Konsole waits for Backspace before committing the suffix");
+                check(konsoleKey(FcitxKey_Return), "Konsole queues Return");
+            },
+            [&]() {
+                check(konsole.line == "dâu\n", "Konsole submits the accented word before Return: " + konsole.line);
+                for (char c : std::string("tieengs "))
+                    check(konsoleKey(static_cast<KeySym>(c)), "Konsole batches rapid edits");
+            },
+            [&]() {
+                check(konsole.line == "dâu\ntiếng ", "Konsole preserves rapid tone changes and Space: " + konsole.line);
+                check(!konsoleKey(FcitxKey_BackSpace), "Konsole handles physical Backspace after Space");
+                konsole.line.pop_back();
+                check(konsoleKey(FcitxKey_f), "Konsole restores the previous word despite empty surrounding text");
+            },
+            [&]() { check(konsole.line == "dâu\ntiềng", "Konsole edits the previous tone: " + konsole.line); },
+            [&]() {
+                sendText(document, "a");
+                document.line = "abcd";
+                document.surroundingText().setText(document.line, 1, 4);
+                sendText(document, "w");
+                check(!document.presses && !document.deletions, "Writer selection must not erase the preceding letter");
+                sendText(address, "a");
+                address.line = "ab";
+                address.surroundingText().setText(address.line, 1, 2);
+                sendText(address, "w");
+                check(address.line.empty() && address.presses == 2, "Firefox clears the suggestion before rewriting the vowel");
+                address.sync();
+                address.updateSurroundingText();
+                sendText(address, "n");
+                check(address.line.empty(), "Surrounding update does not commit reentrantly");
+                reportCheck = instance.eventLoop().addTimeEvent(CLOCK_MONOTONIC, now(CLOCK_MONOTONIC) + 5000, 1000, [&](EventSourceTime*, uint64_t) {
+                    check(address.line == "ăn", "Confirmed deletion releases the replacement before the fallback timer");
+                    return false;
+                });
+                sendText(browser, "tieengs");
+                check(browser.line == "ti" && browser.presses == 1, "Wayland waits when a canvas reports no typed text");
+                sendText(editor, "daau");
+                check(editor.line == "d" && editor.presses == 1, "Silent editor defers replacement");
+                sendText(privateField, "aw");
+                privateField.setCapabilityFlags(CapabilityFlag::Password);
+            },
+            [&]() {
+                check(address.line == "ăn", "Firefox address bar receives the replacement once");
+                check(browser.line == "tiếng" && !browser.deletions, "Wayland canvas preserves rapid edits");
+                check(editor.line == "dâu", "Silent editor applies one replacement");
+                check(privateField.line.empty(), "Pending replacement never reaches a password field");
+                privateField.setCapabilityFlags(CapabilityFlag::Preedit);
+                sendText(privateField, "s");
+                check(privateField.line == "s", "Leaving private input starts a new word");
+            },
+            [&]() {
+                sendText(webBrowser, "abc ");
+                webBrowser.updateSurroundingText();
+                sendText(webTerminal, "chao ");
+                webTerminal.updateSurroundingText();
+            },
+            [&]() {
+                webBrowser.updateSurroundingText();
+                webTerminal.updateSurroundingText();
+            },
+            [&]() {
+                sendText(webBrowser, "aw");
+                check(!webBrowser.presses && webBrowser.inputPanel().clientPreedit().toString() == "ă", "Firefox xterm.js hides commits on IBus");
+                sendText(webTerminal, "tieengs");
+                check(webTerminal.line == "chao " && webTerminal.inputPanel().clientPreedit().toString() == "tiếng",
+                      "xterm.js composes subsequent words without deleting unseen letters");
+                sendText(webTerminal, " ");
+                check(webTerminal.line == "chao tiếng ", "xterm.js commits once");
+                webTerminal.sync();
+                webTerminal.updateSurroundingText();
+                sendText(webTerminal, "a");
+                webTerminal.sync();
+                sendText(webTerminal, "w");
+                check(webTerminal.line == "chao tiếng ă" && webTerminal.deletions == 1, "visible editor in the same window resumes direct input");
+            },
         };
         size_t idx = 0;
         std::unique_ptr<EventSourceTime> driver;
@@ -638,7 +788,22 @@ int main() {
     config.setValueByPath("Shortcuts/0/Value", "không");
     config.setValueByPath("Applications/0/Key", "editor");
     config.setValueByPath("Applications/0/Value", "Preedit");
+    config.setValueByPath("Shortcuts/1/Key", "zz");
+    config.setValueByPath("Shortcuts/1/Value", "first\nsecond");
+    config.setValueByPath("Applications/1/Key", "firefox");
+    config.setValueByPath("Applications/1/Value", "Preedit");
     engine->setConfig(config);
+    {
+        Field shell(instance, "xfce4-terminal", "dbus");
+        shell.setCapabilityFlags(CapabilityFlags{CapabilityFlag::Preedit, CapabilityFlag::KeyEventOrderFix});
+        sendText(shell, "zz ");
+        check(shell.line == "zz " && !shell.presses, "Multiline macros stay literal in a shell");
+        Field browser(instance, "gtk3-im:firefox_firefox.desktop", "ibus");
+        sendText(browser, "aa");
+        check(browser.inputPanel().clientPreedit().toString() == "â", "App rules match toolkit and Snap names");
+        sendText(browser, " zz ");
+        check(browser.line == "â first\nsecond ", "Multiline macros expand in editors");
+    }
     type("ko Ko ");
     check(field.line.ends_with("không Ko "), "case-sensitive macro " + field.line);
     type("coongty text ");
@@ -711,6 +876,27 @@ int main() {
         vimCfg.setValueByPath("VimMode", "1");
         vimCfg.setValueByPath("RestoreKey", "Escape");
         engine->setConfig(vimCfg);
+        Field shell(instance, "konsole", "dbus");
+        for (char c : std::string("nvim")) {
+            KeyEvent event(&shell, Key(static_cast<KeySym>(c)), false);
+            engine->keyEvent(entry, event);
+        }
+        check(shell.line == "nvim", "Konsole over D-Bus commits commands directly");
+        KeyEvent enter(&shell, Key(FcitxKey_Return), false);
+        engine->keyEvent(entry, enter);
+        KeyEvent normal(&shell, Key(FcitxKey_d), false);
+        engine->keyEvent(entry, normal);
+        check(!normal.accepted(), "Konsole recognizes Vim with empty surrounding text");
+
+        Field search(instance, "org.kde.konsole", "wayland");
+        search.line = "find ";
+        for (char c : std::string("aa")) {
+            search.sync();
+            KeyEvent event(&search, Key(static_cast<KeySym>(c)), false);
+            engine->keyEvent(entry, event);
+        }
+        check(search.line == "find â" && search.deletions == 1 && !search.presses, "Konsole search uses real surrounding text");
+
         Field term(instance, "kgx", "dbus");
         term.setCapabilityFlags(CapabilityFlags{CapabilityFlag::Preedit, CapabilityFlag::FormattedPreedit});
         auto tkey = [&](KeySym sym, KeyStates states = KeyStates()) {

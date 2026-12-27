@@ -1,8 +1,8 @@
-%global pkgver 1.6.0
+%global pkgver 1.7.0
 %global debug_package %{nil}
 
 Name:           photon-vnkey
-Version:        1.6.0
+Version:        1.7.0
 Release:        1%{?dist}
 Summary:        Minimal Vietnamese Unicode input method for Fcitx5
 License:        GPL-3.0-or-later AND LGPL-2.1-or-later
@@ -14,6 +14,8 @@ BuildRequires:  ninja-build
 BuildRequires:  gcc-c++
 BuildRequires:  pkgconfig(Fcitx5Core) >= 5.1
 BuildRequires:  pkgconfig(glib-2.0)
+BuildRequires:  pkgconfig(xcb-xtest)
+BuildRequires:  pkgconfig(xcb-keysyms)
 BuildRequires:  cargo
 BuildRequires:  rust >= 1.88
 
@@ -57,6 +59,9 @@ DESTDIR=%{buildroot} cmake --install build
 %{_datadir}/icons/hicolor/scalable/status/fcitx-photon-vnkey-gnome.svg
 
 %changelog
+* Sun Dec 27 2026 Photon VNKey <tienv2i@users.noreply.github.com> - 1.7.0-1
+- Redesign settings as a sidebar dialog and improve direct typing in Konsole, Wine, WordCraft, WPS, and xterm.js
+
 * Sun Dec 20 2026 Photon VNKey <tienv2i@users.noreply.github.com> - 1.6.0-1
 - Share composition flags with the separately packaged native IBus engine.
 

@@ -1,0 +1,997 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Photon VNKey — Cơ chế hoạt động &amp; Chi tiết kỹ thuật</title>
+<style>
+:root {
+  color-scheme: light dark;
+  --bg: #f4f6fa;
+  --card: #ffffff;
+  --card-2: #f8fafc;
+  --text: #1c2430;
+  --muted: #596574;
+  --border: #d7dee8;
+  --accent: #2563eb;
+  --accent-soft: rgba(37, 99, 235, 0.10);
+  --green: #15803d;
+  --green-soft: rgba(21, 128, 61, 0.12);
+  --amber: #b45309;
+  --amber-soft: rgba(180, 83, 9, 0.12);
+  --red: #b91c1c;
+  --red-soft: rgba(185, 28, 28, 0.10);
+  --code-bg: #eef2f7;
+  --shadow: 0 10px 32px rgba(15, 23, 42, 0.07);
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #11151c;
+    --card: #181e28;
+    --card-2: #1e2531;
+    --text: #e7ecf3;
+    --muted: #9aa8ba;
+    --border: #2c3645;
+    --accent: #6ea8ff;
+    --accent-soft: rgba(110, 168, 255, 0.14);
+    --green: #6ee7a0;
+    --green-soft: rgba(110, 231, 160, 0.12);
+    --amber: #fbbf24;
+    --amber-soft: rgba(251, 191, 36, 0.12);
+    --red: #fca5a5;
+    --red-soft: rgba(252, 165, 165, 0.12);
+    --code-bg: #111823;
+    --shadow: 0 12px 36px rgba(0, 0, 0, 0.28);
+  }
+}
+* { box-sizing: border-box; }
+html { scroll-behavior: smooth; }
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+  font: 16px/1.68 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Noto Sans", "DejaVu Sans", sans-serif;
+}
+.page { max-width: 1120px; margin: 0 auto; padding: 28px 20px 72px; }
+.hero {
+  background:
+    radial-gradient(circle at 88% 12%, rgba(96, 165, 250, 0.26), transparent 34%),
+    linear-gradient(135deg, #1d4ed8 0%, #2563eb 46%, #0f766e 100%);
+  color: #fff;
+  border-radius: 18px;
+  padding: 34px 34px 30px;
+  box-shadow: var(--shadow);
+  margin-bottom: 26px;
+  position: relative;
+  overflow: hidden;
+}
+.hero::after {
+  content: "";
+  position: absolute;
+  inset: auto -70px -120px auto;
+  width: 320px;
+  height: 320px;
+  border-radius: 50%;
+  border: 46px solid rgba(255, 255, 255, 0.08);
+}
+.hero-top { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; }
+.logo {
+  width: 58px; height: 58px; border-radius: 15px;
+  background: #2563eb;
+  border: 1px solid rgba(255, 255, 255, 0.45);
+  display: grid; place-items: center;
+  font-weight: 800; font-size: 24px; letter-spacing: -0.5px;
+  box-shadow: 0 8px 22px rgba(0, 0, 0, 0.22);
+}
+.hero h1 { margin: 0; font-size: clamp(1.65rem, 3.2vw, 2.35rem); line-height: 1.18; letter-spacing: -0.02em; }
+.hero p { margin: 12px 0 0; max-width: 820px; color: rgba(255, 255, 255, 0.9); font-size: 1.03rem; }
+.chips { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 18px; position: relative; z-index: 1; }
+.chip {
+  display: inline-flex; align-items: center; gap: 6px;
+  background: rgba(255, 255, 255, 0.16);
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  border-radius: 999px;
+  padding: 4px 11px;
+  font-size: 0.83rem;
+  white-space: nowrap;
+}
+.toc {
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  padding: 20px 24px;
+  margin-bottom: 24px;
+  box-shadow: var(--shadow);
+}
+.toc h2 { margin: 0 0 10px; font-size: 1.05rem; border: 0; padding: 0; }
+.toc ol { margin: 0; padding-left: 1.35em; columns: 2; column-gap: 36px; }
+.toc li { break-inside: avoid; margin: 4px 0; }
+.toc a { color: var(--text); text-decoration: none; }
+.toc a:hover { color: var(--accent); text-decoration: underline; }
+section.card {
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  padding: 26px 30px 30px;
+  margin-bottom: 22px;
+  box-shadow: var(--shadow);
+}
+h2 {
+  font-size: 1.42rem;
+  line-height: 1.25;
+  margin: 0 0 16px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--border);
+  letter-spacing: -0.01em;
+  scroll-margin-top: 16px;
+}
+h3 { font-size: 1.08rem; margin: 24px 0 9px; color: var(--text); }
+h4 { font-size: 0.96rem; margin: 18px 0 6px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.045em; }
+p { margin: 8px 0 12px; }
+ul, ol { padding-left: 1.45em; }
+li { margin: 5px 0; }
+a { color: var(--accent); }
+code, kbd {
+  font-family: "JetBrains Mono", "Fira Code", "Cascadia Code", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 0.87em;
+}
+code {
+  background: var(--code-bg);
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  padding: 1px 5px;
+  overflow-wrap: anywhere;
+}
+pre {
+  margin: 12px 0 16px;
+  padding: 15px 17px;
+  background: var(--code-bg);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  overflow-x: auto;
+  line-height: 1.55;
+}
+pre code { background: transparent; border: 0; padding: 0; font-size: 0.86rem; }
+kbd {
+  border: 1px solid var(--border);
+  border-bottom-width: 2px;
+  border-radius: 5px;
+  background: var(--card-2);
+  padding: 1px 6px;
+  white-space: nowrap;
+}
+.table-wrap { overflow-x: auto; margin: 12px 0 18px; border: 1px solid var(--border); border-radius: 10px; }
+table { width: 100%; border-collapse: collapse; font-size: 0.93rem; }
+th, td { padding: 9px 12px; text-align: left; vertical-align: top; border-bottom: 1px solid var(--border); }
+tr:last-child td { border-bottom: 0; }
+th { background: var(--card-2); font-size: 0.84rem; color: var(--muted); text-transform: uppercase; letter-spacing: 0.035em; font-weight: 650; white-space: nowrap; }
+td code { white-space: nowrap; }
+.callout {
+  border-radius: 10px;
+  padding: 13px 16px;
+  margin: 14px 0 18px;
+  border: 1px solid var(--border);
+  background: var(--card-2);
+  font-size: 0.95rem;
+}
+.callout strong { color: var(--text); }
+.callout.info { border-color: color-mix(in srgb, var(--accent) 38%, var(--border)); background: var(--accent-soft); }
+.callout.warn { border-color: color-mix(in srgb, var(--amber) 40%, var(--border)); background: var(--amber-soft); }
+.callout.ok { border-color: color-mix(in srgb, var(--green) 40%, var(--border)); background: var(--green-soft); }
+.callout.danger { border-color: color-mix(in srgb, var(--red) 40%, var(--border)); background: var(--red-soft); }
+.pill {
+  display: inline-block;
+  font-size: 0.76rem;
+  font-weight: 650;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--accent-soft);
+  color: var(--accent);
+  border: 1px solid color-mix(in srgb, var(--accent) 30%, transparent);
+  vertical-align: middle;
+  white-space: nowrap;
+}
+.pill.green { background: var(--green-soft); color: var(--green); border-color: color-mix(in srgb, var(--green) 30%, transparent); }
+.pill.amber { background: var(--amber-soft); color: var(--amber); border-color: color-mix(in srgb, var(--amber) 30%, transparent); }
+.diagram {
+  margin: 16px 0 20px;
+  padding: 10px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--card-2);
+}
+.diagram svg { display: block; width: 100%; height: auto; }
+.svg-box { fill: var(--card); stroke: var(--border); stroke-width: 1.5; }
+.svg-box-accent { fill: var(--accent-soft); stroke: color-mix(in srgb, var(--accent) 55%, var(--border)); stroke-width: 1.7; }
+.svg-box-core { fill: var(--green-soft); stroke: color-mix(in srgb, var(--green) 50%, var(--border)); stroke-width: 1.7; }
+.svg-title { fill: var(--text); font: 650 15px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+.svg-sub { fill: var(--muted); font: 12.5px "JetBrains Mono", ui-monospace, Menlo, Consolas, monospace; }
+.svg-small { fill: var(--muted); font: 12px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+.svg-arrow { stroke: var(--muted); stroke-width: 1.7; fill: none; marker-end: url(#arrow); }
+.svg-arrow-accent { stroke: var(--accent); stroke-width: 1.7; fill: none; marker-end: url(#arrow-accent); }
+.steps {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+  gap: 10px;
+  margin: 14px 0 18px;
+}
+.step {
+  background: var(--card-2);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 12px 14px;
+  font-size: 0.92rem;
+}
+.step b { display: block; font-size: 0.78rem; color: var(--accent); text-transform: uppercase; letter-spacing: 0.04em; margin-bottom: 3px; }
+.kv-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
+  gap: 12px;
+  margin: 14px 0 18px;
+}
+.kv {
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 12px 14px;
+  background: var(--card-2);
+}
+.kv b { display: block; margin-bottom: 3px; }
+.kv span { color: var(--muted); font-size: 0.91rem; }
+.small { color: var(--muted); font-size: 0.9rem; }
+.mono { font-family: "JetBrains Mono", ui-monospace, Menlo, Consolas, monospace; }
+.two-col { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 16px; }
+.two-col > div { min-width: 0; }
+footer { color: var(--muted); font-size: 0.88rem; text-align: center; margin-top: 28px; }
+@media (max-width: 700px) {
+  .page { padding: 14px 12px 48px; }
+  .hero { padding: 24px 20px; }
+  section.card { padding: 20px 17px 22px; }
+  .toc ol { columns: 1; }
+}
+@media print {
+  :root { --bg: #fff; --card: #fff; --card-2: #f7f7f7; --text: #111; --muted: #444; --border: #ccc; --code-bg: #f3f3f3; --shadow: none; }
+  .page { max-width: none; padding: 0; }
+  .hero { background: #1d4ed8 !important; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  section.card { break-inside: avoid; box-shadow: none; }
+  .toc { box-shadow: none; }
+  a { color: inherit; }
+}
+</style>
+</head>
+<body>
+<div class="page">
+
+<header class="hero">
+  <div class="hero-top">
+    <div class="logo" aria-hidden="true">pv</div>
+    <div>
+      <h1>Photon VNKey — Cơ chế hoạt động &amp; Chi tiết kỹ thuật</h1>
+      <p>Tài liệu kỹ thuật của bộ gõ tiếng Việt Unicode cho Linux: kiến trúc, lõi soạn Telex/VNI, hai backend Fcitx5 và IBus, giao diện GTK4, xử lý tương thích ứng dụng, build, kiểm thử và đóng gói.</p>
+    </div>
+  </div>
+  <div class="chips">
+    <span class="chip">Phiên bản 1.7.0</span>
+    <span class="chip">Fcitx5 5.1+</span>
+    <span class="chip">IBus 1.5.26+</span>
+    <span class="chip">C++20 · Rust 1.88+ · Python/GTK4</span>
+    <span class="chip">Wayland &amp; X11</span>
+  </div>
+</header>
+
+<nav class="toc" aria-label="Mục lục">
+  <h2>Mục lục</h2>
+  <ol>
+    <li><a href="#tong-quan">Tổng quan &amp; kiến trúc</a></li>
+    <li><a href="#luong-phim">Luồng xử lý phím</a></li>
+    <li><a href="#loi-soan">Lõi soạn tiếng Việt</a></li>
+    <li><a href="#fcitx5">Engine Fcitx5</a></li>
+    <li><a href="#ibus">Engine IBus</a></li>
+    <li><a href="#giao-dien">Giao diện cài đặt</a></li>
+    <li><a href="#cau-hinh">Lưu trữ cấu hình</a></li>
+    <li><a href="#tuong-thich">Tương thích ứng dụng &amp; X11/Wayland</a></li>
+    <li><a href="#build-test">Build, kiểm thử &amp; đóng gói</a></li>
+    <li><a href="#giay-phep">Giấy phép &amp; giới hạn thiết kế</a></li>
+  </ol>
+</nav>
+
+<!-- ===================================================================== -->
+<section class="card" id="tong-quan">
+  <h2>1. Tổng quan &amp; kiến trúc</h2>
+  <p>Photon VNKey là một input method xác định (deterministic), không tự sửa, dự đoán hay học từ. Cùng một lõi soạn tiếng Việt được dùng chung cho hai backend:</p>
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>Thành phần</th><th>Ngôn ngữ / công nghệ</th><th>Vai trò</th><th>Tệp nguồn</th></tr></thead>
+      <tbody>
+        <tr>
+          <td><b>Lõi soạn</b></td>
+          <td>Rust static library</td>
+          <td>Chuyển chuỗi phím thô thành chữ tiếng Việt qua <code>pv_compose()</code>; bọc <code>bamboo_core</code> đã vendor.</td>
+          <td><code>bamboo-rs/src/lib.rs</code>, <code>bamboo-rs/vendor/bamboo-core/</code></td>
+        </tr>
+        <tr>
+          <td><b>Hợp đồng dùng chung</b></td>
+          <td>C++ header</td>
+          <td>Định nghĩa <code>photon::Options</code>, bitmask flags, <code>InputTiming</code>.</td>
+          <td><code>src/compose.h</code>, <code>src/input-timing.h</code></td>
+        </tr>
+        <tr>
+          <td><b>Addon Fcitx5</b></td>
+          <td>C++20 + Fcitx5 Core</td>
+          <td>Engine chính cho Fcitx5: chế độ gõ, lịch sử từ, phím tắt, Vim, macro, theo ứng dụng, X11/XWayland, bộ đệm chờ commit.</td>
+          <td><code>src/engine.cpp</code>, <code>src/plugin.cpp</code>, <code>src/x11-backspace.*</code></td>
+        </tr>
+        <tr>
+          <td><b>Engine IBus</b></td>
+          <td>C++17 + IBus 1.5.26+</td>
+          <td>Engine IBus gốc, đọc cấu hình qua GSettings, chạy độc lập với <code>ibus-daemon</code>.</td>
+          <td><code>src/ibus/engine.cpp</code></td>
+        </tr>
+        <tr>
+          <td><b>Giao diện cài đặt</b></td>
+          <td>Python 3, PyGObject, GTK4, Libadwaita</td>
+          <td>Một cửa sổ dùng chung cho Fcitx5 và IBus; nói D-Bus với Fcitx5 hoặc GSettings với IBus.</td>
+          <td><code>settings-gui/main.py</code></td>
+        </tr>
+        <tr>
+          <td><b>Cài đặt &amp; đóng gói</b></td>
+          <td>Bash, CMake, Arch/RPM/Debian, GitHub Actions</td>
+          <td><code>install.sh</code> tải gói và xác minh SHA256; workflow build gói cho 3 định dạng và phát hành release.</td>
+          <td><code>install.sh</code>, <code>dev</code>, <code>packaging/</code>, <code>.github/workflows/release.yml</code></td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+
+  <div class="diagram" role="img" aria-label="Sơ đồ kiến trúc Photon VNKey">
+    <svg viewBox="0 0 960 560" xmlns="http://www.w3.org/2000/svg">
+      <defs>
+        <marker id="arrow" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+          <path d="M 0 1 L 9 5 L 0 9 z" fill="var(--muted)"/>
+        </marker>
+        <marker id="arrow-accent" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+          <path d="M 0 1 L 9 5 L 0 9 z" fill="var(--accent)"/>
+        </marker>
+      </defs>
+
+      <!-- Applications -->
+      <rect class="svg-box" x="250" y="18" width="460" height="58" rx="12"/>
+      <text class="svg-title" x="480" y="43" text-anchor="middle">Ứng dụng / ô nhập liệu</text>
+      <text class="svg-small" x="480" y="62" text-anchor="middle">Wayland text-input · X11 XIM · IBus · Fcitx5 dbus/xim/wayland</text>
+
+      <!-- Frameworks -->
+      <rect class="svg-box" x="60" y="116" width="330" height="54" rx="11"/>
+      <text class="svg-title" x="225" y="139" text-anchor="middle">Fcitx5 daemon</text>
+      <text class="svg-small" x="225" y="157" text-anchor="middle">addon · input context · event loop</text>
+
+      <rect class="svg-box" x="570" y="116" width="330" height="54" rx="11"/>
+      <text class="svg-title" x="735" y="139" text-anchor="middle">ibus-daemon</text>
+      <text class="svg-small" x="735" y="157" text-anchor="middle">component XML · engine “photon-vnkey”</text>
+
+      <line class="svg-arrow" x1="400" y1="76" x2="255" y2="114"/>
+      <line class="svg-arrow" x1="560" y1="76" x2="705" y2="114"/>
+      <line class="svg-arrow" x1="225" y1="170" x2="225" y2="207"/>
+      <line class="svg-arrow" x1="735" y1="170" x2="735" y2="207"/>
+
+      <!-- Engines -->
+      <rect class="svg-box-accent" x="52" y="210" width="346" height="116" rx="12"/>
+      <text class="svg-title" x="225" y="234" text-anchor="middle">libphoton-vnkey.so</text>
+      <text class="svg-sub" x="225" y="256" text-anchor="middle">src/engine.cpp · src/plugin.cpp</text>
+      <text class="svg-small" x="225" y="277" text-anchor="middle">Mode · Word state · Line history (≤ 32)</text>
+      <text class="svg-small" x="225" y="295" text-anchor="middle">hotkeys · macro · Vim · pending queue</text>
+      <text class="svg-small" x="225" y="313" text-anchor="middle">xcb: XTest X11 / SendEvent XWayland</text>
+
+      <rect class="svg-box-accent" x="562" y="210" width="346" height="116" rx="12"/>
+      <text class="svg-title" x="735" y="234" text-anchor="middle">ibus-engine-photon-vnkey</text>
+      <text class="svg-sub" x="735" y="256" text-anchor="middle">src/ibus/engine.cpp</text>
+      <text class="svg-small" x="735" y="277" text-anchor="middle">IBusEngine (GObject) · GSettings</text>
+      <text class="svg-small" x="735" y="295" text-anchor="middle">Preedit / Direct / Backspace</text>
+      <text class="svg-small" x="735" y="313" text-anchor="middle">pending timer · focus bounce 200 ms</text>
+
+      <line class="svg-arrow" x1="225" y1="326" x2="330" y2="377"/>
+      <line class="svg-arrow" x1="735" y1="326" x2="630" y2="377"/>
+
+      <!-- Shared core -->
+      <rect class="svg-box-core" x="170" y="380" width="620" height="92" rx="12"/>
+      <text class="svg-title" x="480" y="405" text-anchor="middle">Lõi dùng chung</text>
+      <text class="svg-sub" x="480" y="427" text-anchor="middle">libphoton_core.a → pv_compose(input, len, flags, out, cap)</text>
+      <text class="svg-small" x="480" y="448" text-anchor="middle">bamboo_core · Telex/VNI · bỏ dấu · W → ư · ngoặc · auto-restore · raw</text>
+      <text class="svg-small" x="480" y="464" text-anchor="middle">compose.h (flags) · input-timing.h (6 mẫu, 8–120 ms)</text>
+
+      <!-- Settings GUI -->
+      <rect class="svg-box" x="270" y="502" width="420" height="44" rx="10"/>
+      <text class="svg-title" x="480" y="523" text-anchor="middle">settings-gui/main.py (GTK4 + Libadwaita)</text>
+      <text class="svg-small" x="480" y="539" text-anchor="middle">fcitx5-… / ibus-…-settings (cùng một mã nguồn, chọn theo argv[0])</text>
+
+      <line class="svg-arrow-accent" x1="350" y1="502" x2="225" y2="328"/>
+      <text class="svg-small" x="162" y="470">D-Bus Controller1</text>
+      <text class="svg-small" x="162" y="484">GetConfig / SetConfig</text>
+
+      <line class="svg-arrow-accent" x1="610" y1="502" x2="735" y2="328"/>
+      <text class="svg-small" x="658" y="470">GSettings schema</text>
+      <text class="svg-small" x="658" y="484">local.photon.VNKey.IBus</text>
+    </svg>
+  </div>
+
+  <div class="callout info">
+    <strong>Nguyên tắc chính:</strong> phần lớn quyết định “gõ vào đâu, xóa bằng cách nào” nằm trong engine C++; lõi Rust chỉ nhận chuỗi phím và cờ cấu hình để trả về chuỗi Unicode. Nhờ vậy cùng một bộ quy tắc Telex/VNI được dùng chung cho Fcitx5, IBus, test và CLI.
+  </div>
+</section>
+
+<!-- ===================================================================== -->
+<section class="card" id="luong-phim">
+  <h2>2. Luồng xử lý phím</h2>
+  <p>Mỗi phím đi qua engine theo cùng một chuỗi bước. Điểm khác biệt giữa Fcitx5 và IBus chủ yếu ở API nhận/sự kiện và cách đọc cấu hình:</p>
+
+  <div class="steps">
+    <div class="step"><b>1 · Nhận phím</b>Fcitx5 gọi <code>keyEvent()</code>; IBus gọi <code>process_key_event</code>.</div>
+    <div class="step"><b>2 · Lọc đầu vào</b>Bỏ phím khi ô mật khẩu/nhạy cảm; nhận diện modifier, hotkey, tổ hợp điều khiển.</div>
+    <div class="step"><b>3 · Chọn chế độ</b>Khi từ bắt đầu, engine chọn <code>Auto</code>, <code>Surrounding</code>, <code>Backspace</code>, <code>Preedit</code> hoặc <code>Terminal</code>.</div>
+    <div class="step"><b>4 · Soạn</b>Lưu phím thô vào <code>keys</code> (tối đa 64), gọi <code>pv_compose()</code> để lấy chuỗi Unicode mới.</div>
+    <div class="step"><b>5 · Áp dụng</b><code>replaceText()</code> cập nhật preedit, xóa surrounding text, gửi backspace hay DEL + commit.</div>
+    <div class="step"><b>6 · Kết thúc</b>Dấu phân cách, <span class="mono">Ngắt từ</span>, focus out hoặc reset sẽ commit/hoàn tất từ và cập nhật history.</div>
+  </div>
+
+  <h3>Trạng thái một từ</h3>
+  <p>Mỗi input context có một đối tượng <code>Word</code> riêng (Fcitx dùng <code>InputContextProperty</code>, IBus cấp phát trong <code>PhotonEngine</code>):</p>
+  <ul>
+    <li><code>keys</code>: chuỗi phím thô đã nhận cho từ hiện tại (ký tự ASCII; backspace trong từ lưu bằng <code>'\b'</code>). Giới hạn <code>maxKeys = 64</code>; vượt giới hạn sẽ kết thúc từ hiện tại rồi bắt đầu từ mới.</li>
+    <li><code>text</code>: kết quả Unicode hiện tại của <code>pv_compose(keys, flags)</code>.</li>
+    <li><code>history</code>: chồng <code>Segment</code> gồm các từ đã commit và dấu phân cách giữa chúng, tối đa 32 phần tử, phục vụ sửa lại từ trước bằng Backspace.</li>
+    <li><code>mode</code>, <code>inlineText</code>, <code>rawMode</code>: chế độ gõ đã chọn, có đang dùng preedit nội tuyến hay không, và có đang hiển thị phím gốc hay không.</li>
+    <li><code>pendingCommit</code>, <code>pendingKeys</code>, <code>expectedCursor</code>, <code>timing</code>: hàng đợi cho chế độ xóa-rồi-commit bất đồng bộ.</li>
+  </ul>
+
+  <p>Vì mỗi phím đều được soạn lại từ <code>keys</code>, các thao tác như Backspace trong từ hay <span class="mono">Khôi phục phím gốc</span> chỉ cần đổi <code>keys</code>/<code>rawMode</code> rồi gọi lại <code>pv_compose</code>, không phải lưu lịch sử biến đổi Unicode.</p>
+
+  <h3>Quy tắc nhận ký tự</h3>
+  <ul>
+    <li><b>Chữ cái ASCII</b> luôn được đưa vào bộ soạn (trừ khi có modifier điều khiển).</li>
+    <li><b>Chữ số</b> chỉ được đưa vào khi bật VNI; ở Telex, chữ số là dấu phân cách.</li>
+    <li><b>Ngoặc vuông</b> <code>[ ] { }</code> được đưa vào khi bật <code>Brackets</code> và đang dùng Telex.</li>
+    <li><b>Backspace</b> khi đã có <code>keys</code> được đưa vào bộ soạn dưới dạng <code>'\b'</code>; khi chưa có <code>keys</code>, nó đi qua cơ chế lịch sử/dấu phân cách.</li>
+    <li><b>Dấu phân cách</b> (Space, Return, dấu câu, chữ số ở Telex) kết thúc từ, có thể kích hoạt macro trước khi commit.</li>
+    <li><b>Phím có Ctrl/Alt/Super/Mod5</b> kết thúc từ hiện tại rồi để phím đi qua, trừ khi trùng phím tắt đã cấu hình.</li>
+    <li><b>Ký tự không phải ASCII</b> (chữ có sẵn dấu, emoji, ký tự CJK…) kết thúc từ và đi thẳng tới ứng dụng.</li>
+  </ul>
+</section>
+
+<!-- ===================================================================== -->
+<section class="card" id="loi-soan">
+  <h2>3. Lõi soạn tiếng Việt</h2>
+  <p><code>bamboo-rs</code> build thành static library <code>libphoton_core.a</code> (Cargo, offline, khóa phiên bản <code>bamboo_core</code> trong <code>Cargo.lock</code> và vendor). Hàm xuất khẩu duy nhất:</p>
+<pre><code>std::size_t pv_compose(const char* input, std::size_t len,
+                       std::uint32_t flags,
+                       char* output, std::size_t capacity);</code></pre>
+  <ul>
+    <li>Input là UTF-8; nếu không hợp lệ hoặc output vượt <code>capacity</code>, hàm trả về <code>0</code>.</li>
+    <li>Không có trạng thái toàn cục: mỗi lần gọi tạo mới <code>Engine</code> của <code>bamboo_core</code> từ preset <code>Telex</code> hoặc <code>VNI</code>, rồi xử lý toàn bộ chuỗi <code>keys</code>.</li>
+    <li>Engine C++ dùng bộ đệm tối đa <code>64 × 4 = 256</code> byte cho kết quả.</li>
+    <li>Hàm <code>compose()</code> trong Rust cũng được dùng bởi example CLI <code>bamboo-rs/examples/photon-vnkey.rs</code> (chạy qua <code>./dev</code> hoặc <code>./dev --vni</code>).</li>
+  </ul>
+
+  <h3>Bitmask flags</h3>
+  <p><code>photon::Options::flags(raw)</code> trong <code>src/compose.h</code> ánh xạ tùy chọn UI sang bit; Rust đọc đúng bố cục này:</p>
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>Bit</th><th>Hằng số Rust</th><th>Điều khiển bởi</th><th>Hiệu ứng</th></tr></thead>
+      <tbody>
+        <tr><td><code>1</code></td><td><code>VNI</code></td><td><code>VNI=true</code></td><td>Dùng preset VNI thay cho Telex; tự tắt W→ư và ngoặc trong lõi.</td></tr>
+        <tr><td><code>2</code></td><td><code>FIXED</code></td><td><code>FreeMarking=false</code></td><td>Tắt bỏ dấu tự do (<code>free_tone_marking = false</code>).</td></tr>
+        <tr><td><code>4</code></td><td><code>TRADITIONAL</code></td><td><code>ModernStyle=false</code></td><td>Đặt dấu kiểu truyền thống (<code>hòa, khỏe, thủy</code>); bật kiểu mới cho <code>hoà, khoẻ, thuỷ</code>.</td></tr>
+        <tr><td><code>8</code></td><td><code>W_NONSTART</code></td><td><code>WMode=1</code></td><td><code>w</code> → <code>ư</code> trừ đầu từ.</td></tr>
+        <tr><td><code>16</code></td><td><code>W_ALWAYS</code></td><td><code>WMode=2</code></td><td><code>w</code> → <code>ư</code> mọi vị trí.</td></tr>
+        <tr><td><code>32</code></td><td><code>BRACKETS</code></td><td><code>Brackets=true</code></td><td><code>[ ] { }</code> → <code>ơ ư Ơ Ư</code> khi dùng Telex.</td></tr>
+        <tr><td><code>64</code></td><td><code>TONE_FIRST</code></td><td><code>BackspaceRemovesTone=true</code></td><td>Backspace ưu tiên bỏ dấu thanh trước khi xóa ký tự.</td></tr>
+        <tr><td><code>128</code></td><td><code>AUTO_RESTORE</code></td><td><code>AutoRestore=true</code></td><td>Tự khôi phục từ tiếng Anh khi chuỗi trông giống từ bị ghép dở.</td></tr>
+        <tr><td><code>256</code></td><td><code>RAW_OUTPUT</code></td><td><code>rawMode=true</code></td><td>Trả về phím gốc chưa biến đổi (khi bấm Restore/Esc hoặc restore-key).</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <h3>Thuật toán trong <code>compose()</code></h3>
+  <ol>
+    <li>Tạo cấu hình <code>bamboo_core::Config</code> từ flags: <code>auto_correct</code>, <code>free_tone_marking</code>, <code>std_tone_style</code>, <code>w2u_mode</code>, <code>bracket_mode</code>. Tắt mở rộng onset/final.</li>
+    <li>Duyệt từng ký tự trong <code>keys</code>:
+      <ul>
+        <li>Ký tự thường: gọi <code>engine.process_key(ch, Mode::Vietnamese)</code>.</li>
+        <li><code>'\b'</code>: nếu bật <code>TONE_FIRST</code> và bản không dấu khác bản hiện tại, gửi phím xóa dấu (<code>z</code> cho Telex, <code>0</code> cho VNI); ngược lại gọi <code>remove_last_output_char()</code>.</li>
+        <li>Nếu <code>AUTO_RESTORE</code> bật (và không phải <code>RAW_OUTPUT</code>), lưu chuỗi ASCII trước phím vừa nhập. Khi phím biến chuỗi ASCII dài hơn mức bình thường (trường hợp ghép nhầm từ tiếng Anh), chuỗi phím được chuyển sang <code>english_tail</code> và giữ nguyên về sau.</li>
+      </ul>
+    </li>
+    <li>Nếu có <code>english_tail</code>, trả về chuỗi đó (backspace trong tail xóa như văn bản thường).</li>
+    <li>Ngược lại lấy <code>get_processed_str(FULL_TEXT)</code>; nếu <code>RAW_OUTPUT</code>, dùng <code>RAW | FULL_TEXT</code> để lấy đúng phím đã gõ.</li>
+  </ol>
+
+  <div class="callout warn">
+    <strong>Lưu ý về “Dấu kiểu mới”:</strong> bit <code>TRADITIONAL</code> được bật khi tùy chọn “Dấu kiểu mới” <em>tắt</em>. Vì vậy bật kiểu mới cho kết quả <code>hoà, khoẻ, thuỷ</code>; tắt cho <code>hòa, khỏe, thủy</code>.
+  </div>
+
+  <h3>Tùy chọn mặc định</h3>
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>Khóa</th><th>Mặc định</th><th>Ý nghĩa</th></tr></thead>
+      <tbody>
+        <tr><td><code>VNI</code></td><td><code>false</code></td><td>Telex; bật để dùng VNI.</td></tr>
+        <tr><td><code>TypingMode</code></td><td><code>0</code></td><td><code>0</code> Tự động, <code>1</code> SurroundingText, <code>2</code> Backspace, <code>3</code> Preedit (IBus: <code>3</code> đồng nghĩa tắt direct).</td></tr>
+        <tr><td><code>FreeMarking</code></td><td><code>true</code></td><td>Cho phép bỏ dấu tự do.</td></tr>
+        <tr><td><code>ModernStyle</code></td><td><code>true</code></td><td>Vị trí dấu kiểu mới.</td></tr>
+        <tr><td><code>BackspaceRemovesTone</code></td><td><code>false</code></td><td>Backspace bỏ dấu trước.</td></tr>
+        <tr><td><code>WMode</code></td><td><code>1</code></td><td><code>0</code> tắt, <code>1</code> trừ đầu từ, <code>2</code> luôn bật.</td></tr>
+        <tr><td><code>Brackets</code></td><td><code>false</code></td><td><code>[ ] { }</code> → <code>ơ ư Ơ Ư</code>.</td></tr>
+        <tr><td><code>AutoRestore</code></td><td><code>true</code></td><td>Tự khôi phục từ tiếng Anh.</td></tr>
+        <tr><td><code>CommitOnReset</code></td><td><code>true</code></td><td>Giữ chữ preedit khi reset/click chuột.</td></tr>
+        <tr><td><code>VimMode</code></td><td><code>1</code></td><td>Chỉ Fcitx5: <code>0</code> tắt, <code>1</code> tự nhận diện trong terminal, <code>2</code> luôn bật.</td></tr>
+        <tr><td><code>WordBreakKey</code></td><td><code>Control_L</code></td><td>Gõ nhanh phím đơn để ngắt từ.</td></tr>
+        <tr><td><code>DeleteWordKey</code></td><td><code>Control+BackSpace</code></td><td>Xóa từ đang soạn hoặc từ trước đó.</td></tr>
+        <tr><td><code>RestoreKey</code></td><td><code>Escape</code></td><td>Đảo giữa phím gốc và chữ tiếng Việt.</td></tr>
+        <tr><td><code>ToggleMacroKey</code></td><td><code>""</code></td><td>Bật/tắt bảng gõ tắt.</td></tr>
+        <tr><td><code>ToggleMethodKey</code></td><td><code>""</code></td><td>Đổi nhanh Telex ↔ VNI.</td></tr>
+        <tr><td><code>MacrosEnabled</code></td><td><code>false</code></td><td>Bật gõ tắt.</td></tr>
+        <tr><td><code>CaseSensitive</code></td><td><code>true</code></td><td>Phân biệt hoa thường khi khớp macro.</td></tr>
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<!-- ===================================================================== -->
+<section class="card" id="fcitx5">
+  <h2>4. Engine Fcitx5</h2>
+  <h3>Điểm vào và đăng ký addon</h3>
+  <ul>
+    <li><code>src/plugin.cpp</code> đăng ký <code>PhotonFactory</code> via <code>FCITX_ADDON_FACTORY</code>; <code>createPhoton()</code> trả về <code>fcitx::Photon</code> kế thừa <code>InputMethodEngineV2</code>.</li>
+    <li>Addon manifest sinh từ <code>src/photon-vnkey-addon.conf.in</code>: tên <code>photon-vnkey</code>, thư viện <code>libphoton-vnkey</code>, phụ thuộc <code>core:5.1.0</code>, <code>Configurable=True</code>, <code>OnDemand=True</code>.</li>
+    <li>Input method <code>photon-vnkey</code> khai báo trong <code>src/photon-vnkey.conf.in</code> với mã ngôn ngữ <code>vi</code>.</li>
+    <li>Engine giữ 3 action trên thanh trạng thái: đổi nhanh Telex/VNI, bật/tắt gõ tắt, mở cửa sổ cài đặt (<code>startProcess({PV_SETTINGS})</code>).</li>
+  </ul>
+
+  <h3>Chọn chế độ gõ</h3>
+  <p>Thứ tự ưu tiên: quy tắc theo ứng dụng (<code>Applications</code>) → chế độ toàn cục (<code>TypingMode</code>) → heuristic theo khả năng frontend. Với <code>Auto</code> và <code>Backspace</code>, <code>begin()</code> tinh chỉnh chế độ thực tế cho từng input context:</p>
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>Chế độ thực tế</th><th>Khi nào chọn</th><th>Cách cập nhật ô nhập</th></tr></thead>
+      <tbody>
+        <tr>
+          <td><b>Preedit</b> <span class="pill">inline</span></td>
+          <td>SDL; GNOME Console/KGX qua cầu ibus; frontend không gửi phím lại được (GTK4, GNOME Shell, XIM trừ GPUI, fcitx4 thiếu formatted preedit + surrounding); không có surrounding text; X11 target không tìm thấy; web field phát hiện mất surrounding.</td>
+          <td>Hiển thị văn bản gạch chân trong preedit; chỉ <code>commitString</code> khi kết thúc từ. Không gửi phím điều khiển.</td>
+        </tr>
+        <tr>
+          <td><b>SurroundingText</b></td>
+          <td>Ô nhập cung cấp <code>SurroundingText</code> hợp lệ và không phải terminal (hoặc frontend không phải ibus; với ibus cần noKeys). Canvas editor có thể bị chuyển sang Backspace khi surrounding rỗng bất thường.</td>
+          <td>So sánh tiền tố chung; gọi <code>deleteSurroundingText(-n, n)</code> cho phần khác nhau rồi <code>commitString</code> phần mới.</td>
+        </tr>
+        <tr>
+          <td><b>Backspace</b></td>
+          <td>Mặc định khi không có surrounding text hoặc frontend ibus; Konsole qua dbus; XIM Wine/WordCraft/WPS khi tìm được cửa sổ X11/XWayland đích.</td>
+          <td>Gửi <code>forwardKey(BackSpace)</code> (hoặc X11 erase) trước, giữ phần chữ mới trong hàng đợi rồi commit sau khi xác nhận/đủ thời gian.</td>
+        </tr>
+        <tr>
+          <td><b>Terminal</b> <span class="pill amber">nội bộ</span></td>
+          <td>Terminal nhận DEL (VTE, PTY): không phải Alacritty; xterm qua XIM; KGX/Ptyxis GTK4; một số terminal/cầu ibus.</td>
+          <td>Gửi một <code>commitString</code> gồm <code>n</code> ký tự <code>0x7f</code> (DEL) cộng chữ mới, tránh lệch thứ tự giữa mã xóa và chữ.</td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+
+  <p>Chi tiết heuristic trong <code>begin()</code>:</p>
+  <ul>
+    <li><b>XIM/WPS đặc biệt:</b> <code>photon::xClient(frontend, name)</code> nhận diện Wine/WordCraft (frontend <code>xim</code>) và bộ ứng dụng WPS (frontend <code>ibus</code>: <code>wps</code>, <code>wpp</code>, <code>et</code>, <code>wpsoffice</code>). Nếu tìm thấy cửa sổ đích qua XCB, dùng <code>Backspace</code> + <code>XTarget</code>; nếu không, chuyển <code>inlineText</code> và <code>Preedit</code>.</li>
+    <li><b>Web/terminal giả:</b> một số trình duyệt/VS Code trả về surrounding rỗng liên tục (xterm.js). Nếu chuỗi trông trống kéo dài hơn 60 ms và lần commit gần nhất không mới hơn thời điểm bắt đầu quan sát, <code>webTerminal</code> được bật và Auto chuyển sang <code>Preedit</code>.</li>
+    <li><b>Terminal:</b> nhận diện qua <code>CapabilityFlag::Terminal</code>, hoặc nếu không có surrounding text thì dựa vào danh sách/tiến trình frontend (Konsole, kitty, Alacritty, Ghostty, GNOME Terminal, Ptyxis, KGX, xterm…). Nếu terminal có surrounding text bình thường thì không bị coi là terminal.</li>
+    <li><b>GPUI (Zed, Teams):</b> XIM có thể gửi phím; các XIM khác được xử lý như noKeys để tránh phím bị đảo thứ tự sau commit.</li>
+    <li><b>Alacritty:</b> không dùng chế độ Terminal vì bracketed paste diễn giải nhiều ký tự commit theo nghĩa đen.</li>
+  </ul>
+
+  <h3>Hàng đợi commit sau Backspace</h3>
+  <p>Đây là cơ chế quan trọng cho các frontend bất đồng bộ (Wayland, cầu ibus/dbus của GNOME Shell, Qt6, Telegram…). Thay vì gửi Backspace và chữ mới ngay lập tức, engine có thể trì hoãn:</p>
+  <ol>
+    <li><code>replaceText()</code> tính phần tiền tố chung theo UTF-8. Nếu chế độ cần Backspace và có phần cần xóa (hoặc đã có pending), các Backspace được gửi đi; phần chữ mới nối vào <code>pendingCommit</code>; phím điều khiển tiếp theo xếp vào <code>pendingKeys</code>.</li>
+    <li><code>expectDeletion()</code> ghi lại vị trí con trỏ và độ dài mong đợi của surrounding text sau khi xóa (chỉ khi ô nhập báo surrounding text hợp lệ).</li>
+    <li>Khi sự kiện <code>InputContextSurroundingTextUpdated</code> khớp đúng vị trí/độ dài, <code>deletionReported()</code> đo thời gian phản hồi, ghi vào <code>InputTiming</code> và hẹn timer chạy ngay ở vòng event kế tiếp (tránh commit bên trong chính callback cập nhật surrounding của Wayland).</li>
+    <li>Nếu không có xác nhận, timer hết hạn sau <code>waitUs</code>; <code>deliverPending()</code> gọi <code>timing.timeout(waited)</code>, flush <code>pendingCommit</code> rồi forward các <code>pendingKeys</code> theo cặp press/release.</li>
+  </ol>
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>Thành phần</th><th>Giá trị / quy tắc</th></tr></thead>
+      <tbody>
+        <tr><td><code>InputTiming::samples_</code></td><td>Vòng 6 mẫu thời gian (µs), mỗi mẫu kẹp tối đa 60 ms.</td></tr>
+        <tr><td><code>waitUs(fallback)</code></td><td>Nếu đã có mẫu: <code>clamp(2 × mẫu chậm nhất, 8 ms, 120 ms)</code>; chưa có mẫu: dùng fallback.</td></tr>
+        <tr><td>Fallback theo frontend</td><td>Frontend <code>ibus</code>: 40 ms; <code>dbus</code>/<code>wayland</code>/<code>wayland_v2</code>/<code>fcitx4</code>: 20 ms; X11 target: 20 ms (Wine 25 ms); còn lại 0 ms (commit ngay, không chờ).</td></tr>
+        <tr><td>X11 Wine</td><td>Mỗi Backspace cách nhau 10 ms (<code>frameGapUs</code>); chờ 25 ms (<code>wineCommitUs</code>) sau lần xóa cuối trước khi commit.</td></tr>
+        <tr><td>An toàn khi flush</td><td>Nếu ô nhập đổi sang mật khẩu/nhạy cảm, mất focus hoặc cửa sổ X11 đích mất focus: hủy pending và xóa trạng thái. <code>queuedErases</code> còn dư cũng hủy.</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <h3>Line History Stack</h3>
+  <p>Chỉ áp dụng khi từ đã commit trực tiếp (<code>!inlineText</code>) — tức SurroundingText, Backspace hoặc Terminal. Mỗi dấu phân cách sau một từ không rỗng đẩy từ đó và dấu phân cách vào <code>history</code>. Khi người dùng bấm Backspace lùi qua dấu cách/dấu câu, phần tử dấu phân cách được “pop” để engine nạp lại từ trước đó vào <code>keys</code>/<code>text</code>, cho phép sửa dấu hoặc bấm <code>RestoreKey</code> đổi lại phím gốc. Giới hạn 32 đoạn; khi surrounding text không còn khớp, history bị xóa để tránh xóa nhầm.</p>
+
+  <h3>Phím tắt, macro, theo ứng dụng</h3>
+  <ul>
+    <li><b>Phím tắt:</b> chuỗi như <code>Control_L</code> (modifier đơn, kích hoạt khi nhả phím nếu không thành tổ hợp) hoặc tổ hợp <code>Control+BackSpace</code>, <code>Alt+Shift+m</code>. Fcitx dùng <code>Key(spec).normalize()</code>; IBus có bộ parse riêng.</li>
+    <li><b>Ngắt từ:</b> hoàn tất từ, xóa history.</li>
+    <li><b>Xóa từ:</b> nếu đang có preedit thì xóa preedit; nếu có từ đang gõ trong chế độ trực tiếp thì xóa đúng phần đó; nếu không có từ đang gõ, xóa từ liền trước bằng <code>deleteSurroundingText</code> (Surrounding), gửi <code>Ctrl+W</code> (<code>0x17</code>) cho terminal, hoặc để <code>Ctrl+Backspace</code> đi qua ở chế độ Backspace.</li>
+    <li><b>Khôi phục:</b> đảo <code>rawMode</code>, soạn lại <code>keys</code> với cờ RAW; không xử lý Esc trong GNOME Shell Overview để Esc còn đóng Overview.</li>
+    <li><b>Đổi phương thức / gõ tắt:</b> hoàn tất từ hiện tại rồi đổi cờ <code>VNI</code> hoặc <code>MacrosEnabled</code>, lưu ngay vào file cấu hình.</li>
+    <li><b>Macro:</b> so khớp <code>word.keys</code> với bảng <code>Shortcuts</code> (chính xác hoặc không phân biệt hoa thường ASCII tùy <code>CaseSensitive</code>) khi gặp Space/Return/dấu câu. Thay thế được áp dụng qua <code>replaceText</code>. Nếu phần thay thế chứa xuống dòng và ứng dụng là terminal/web terminal, macro bị từ chối để tránh tự chạy lệnh.</li>
+    <li><b>Theo ứng dụng:</b> bảng <code>Applications</code> gồm cặp khóa = tên chương trình, giá trị = <code>Auto</code>, <code>Direct</code> (=SurroundingText), <code>Backspace</code>, <code>Preedit</code>. Khớp chính xác <code>program</code> trước, sau đó khớp tên đã chuẩn hóa <code>appName()</code> (bỏ <code>.desktop</code>, tiền tố <code>-im:</code> của IBus, tên Snap lặp).</li>
+  </ul>
+
+  <h3>Chống nhiễu focus/reset và tương thích editor web</h3>
+  <ul>
+    <li><b>Focus bounce:</b> một số editor (Chromium contenteditable, Draft.js, Lexical, Google Docs) phát <code>Reset</code>/<code>FocusOut</code>/<code>FocusIn</code> thoáng qua sau commit hoặc sau Backspace. Nếu sự kiện đến trong vòng 150 ms kể từ lần sửa gần nhất và vẫn còn trạng thái từ/history/pending, Fcitx bỏ qua reset/focus-out đó và đặt <code>focusBounce</code>; timer pending sẽ kiểm tra lại sau 10 ms. IBus dùng cửa sổ bảo vệ 200 ms.</li>
+    <li><b>Commit khi reset:</b> khi reset/focus-out thật, preedit được commit nếu <code>CommitOnReset</code> bật (Fcitx còn tôn trọng <code>ClientUnfocusCommit</code>), trừ khi ô nhập yêu cầu không commit.</li>
+    <li><b>Canvas fallback:</b> nếu chế độ SurroundingText vừa có một ký tự và surrounding text bỗng thành rỗng (Google Docs/Sheets/Slides xóa contenteditable ẩn), engine đặt <code>canvasFallback</code> và chuyển sang Backspace cho các phím sau.</li>
+    <li><b>Ô địa chỉ (Omnibox):</b> với Firefox và bản phái sinh, nếu có vùng chọn autocomplete ở cuối dòng/ô URL, lần sửa dấu sẽ gửi thêm một Backspace để xóa phần gợi ý; phím Backspace khi vùng chọn autocomplete đang hoạt động được nhường cho app xử lý trước khi xóa chữ vừa gõ.</li>
+    <li><b>GNOME Shell Overview:</b> không dùng <code>RestoreKey</code> cho Esc; các dấu phân cách được commit trực tiếp bằng <code>commitString</code> thay vì để phím đi qua ClutterText; Backspace dùng <code>deleteSurroundingText</code>.</li>
+    <li><b>Lệnh gạch chéo:</b> khi từ bắt đầu bằng <code>/</code> trong chế độ trực tiếp/terminal/preedit, <code>commandLength</code> theo dõi độ dài lệnh và để các ký tự <code>a-z0-9-_:.</code> đi thẳng tới ứng dụng; tránh bộ soạn tiếng Việt can thiệp vào lệnh như <code>/status</code>. Khi có pending commit, các ký tự này được xếp hàng để giữ đúng thứ tự.</li>
+  </ul>
+
+  <h3>Chế độ Vim (chỉ Fcitx5)</h3>
+  <p><code>VimTracker</code> mô hình hóa các pha <code>Off → Insert ↔ Normal ↔ Visual / CommandLine</code>:</p>
+  <ul>
+    <li><b>Tự nhận diện (<code>VimMode=1</code>):</b> theo dõi dòng lệnh shell trong terminal/web terminal. Khi Enter, nếu token lệnh là <code>vi</code>, <code>vim</code>, <code>nvim</code>, <code>view</code>, <code>vimdiff</code>, <code>vimx</code>, <code>gvim</code>, <code>mvim</code> (bỏ qua biến môi trường, <code>sudo</code>, <code>env</code>, <code>doas</code> và đường dẫn), chế độ Vim được bật. <code>Ctrl+Z</code> tạm thoát và chờ lệnh <code>fg</code> để bật lại.</li>
+    <li><b>Insert:</b> gõ tiếng Việt bình thường; <code>Esc</code>, <code>Ctrl+[</code> hoặc <code>Ctrl+C</code> (tùy pha) kết thúc preedit, xóa history và chuyển sang Normal.</li>
+    <li><b>Normal/Visual:</b> phím chữ được đưa cho Vim; một máy trạng thái nhỏ theo dõi tiền tố lệnh (số đếm, toán tử <code>c d y &lt; &gt; =</code>, chuyển động <code>f F t T ` ' g</code>, đối tượng văn bản <code>i a</code>, chế độ chèn <code>i a I A o O s S C R</code>, Visual <code>v V</code>, Command-line <code>: / ?</code>, <code>Z…</code>) để không chặn nhầm chuỗi lệnh dài.</li>
+    <li><b>Command-line:</b> Backspace sửa dòng lệnh; Enter trở về Normal; nếu đang ở Vim tự động và lệnh là lệnh thoát (<code>:q</code>, <code>:qa</code>, <code>:wq</code>, <code>:wqa</code>, <code>:x</code>, <code>:xa</code>, <code>:quit</code>, <code>:exit</code>, có thể kèm <code>!</code>), chế độ Vim tự động tắt.</li>
+    <li><b><code>VimMode=2</code>:</b> luôn bật Vim cho mọi input context; <code>VimMode=0</code> tắt hoàn toàn.</li>
+  </ul>
+</section>
+
+<!-- ===================================================================== -->
+<section class="card" id="ibus">
+  <h2>5. Engine IBus</h2>
+  <p>IBus là backend độc lập, không cần Fcitx5. Engine là một lớp GObject kế thừa <code>IBusEngine</code>, đăng ký bằng <code>ibus_factory_add_engine(..., "photon-vnkey", ...)</code> và chiếm tên D-Bus <code>org.freedesktop.IBus.PhotonVNKey</code>. Tiến trình <code>ibus-engine-photon-vnkey</code> được IBus khởi chạy theo component XML:</p>
+<pre><code>&lt;component&gt;
+  &lt;name&gt;org.freedesktop.IBus.PhotonVNKey&lt;/name&gt;
+  &lt;exec&gt;/usr/libexec/ibus-engine-photon-vnkey&lt;/exec&gt;
+  &lt;engines&gt;&lt;engine&gt;
+    &lt;name&gt;photon-vnkey&lt;/name&gt;
+    &lt;language&gt;vi&lt;/language&gt;
+    &lt;setup&gt;/usr/bin/ibus-photon-vnkey-settings&lt;/setup&gt;
+  &lt;/engine&gt;&lt;/engines&gt;
+&lt;/component&gt;</code></pre>
+
+  <h3>Vòng đời và callback</h3>
+  <ul>
+    <li><code>enable</code>: bật <code>focused</code>, đăng ký property với IBus (đổi Telex/VNI, bật/tắt gõ tắt, mở cài đặt) và xin surrounding text nếu direct đang bật.</li>
+    <li><code>focus_in</code>: reset trạng thái trừ trường hợp focus bounce (dưới 200 ms), sau đó xin surrounding text.</li>
+    <li><code>set_capabilities</code>: ghi nhận lại <code>hasSelection</code>/<code>surroundingUpdated</code> và xin text.</li>
+    <li><code>set_surrounding_text</code>: lưu cờ có vùng chọn, đánh dấu đã nhận surrounding; nếu đúng vị trí/độ dài mong đợi thì ghi mẫu <code>InputTiming</code> và hẹn flush bằng idle callback.</li>
+    <li><code>reset</code>: bỏ qua reset giả trong 200 ms; nếu là reset thật thì flush pending (commit nếu <code>CommitOnReset</code> bật), xóa trạng thái. IBus tự áp dụng chế độ preedit khi reset nên engine không commit lần hai.</li>
+    <li><code>focus_out</code> / <code>disable</code>: hủy pending không commit, xóa toàn bộ trạng thái; <code>disable</code> còn ẩn preedit.</li>
+    <li><code>property_activate</code>: đổi nhanh VNI/gõ tắt hoặc chạy tiến trình cài đặt <code>PV_IBUS_SETTINGS</code>.</li>
+  </ul>
+
+  <h3>Cấu hình qua GSettings</h3>
+  <p>Schema <code>local.photon.VNKey.IBus</code> (đường dẫn <code>/local/photon/vnkey/ibus/</code>) được biên dịch bằng <code>glib-compile-schemas --strict</code>. Engine kết nối tín hiệu <code>changed</code> để cập nhật phím tắt, macro, property hoặc yêu cầu lại surrounding text ngay khi người dùng lưu cài đặt.</p>
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>Khóa GSettings</th><th>Kiểu</th><th>Mặc định</th><th>Ánh xạ UI / ý nghĩa</th></tr></thead>
+      <tbody>
+        <tr><td><code>vni</code></td><td>bool</td><td><code>false</code></td><td><code>VNI</code></td></tr>
+        <tr><td><code>typing-mode</code></td><td>int 0–3</td><td><code>0</code></td><td><code>TypingMode</code>: 0 Tự động, 1 SurroundingText, 2 Backspace, 3 Preedit</td></tr>
+        <tr><td><code>direct</code></td><td>bool</td><td><code>true</code></td><td>Khi <code>false</code>, engine ép Preedit và không xin surrounding text; UI ghi <code>direct = (TypingMode != 3)</code></td></tr>
+        <tr><td><code>free-marking</code></td><td>bool</td><td><code>true</code></td><td><code>FreeMarking</code></td></tr>
+        <tr><td><code>modern-style</code></td><td>bool</td><td><code>true</code></td><td><code>ModernStyle</code></td></tr>
+        <tr><td><code>w-mode</code></td><td>int 0–2</td><td><code>1</code></td><td><code>WMode</code></td></tr>
+        <tr><td><code>brackets</code></td><td>bool</td><td><code>false</code></td><td><code>Brackets</code></td></tr>
+        <tr><td><code>backspace-removes-tone</code></td><td>bool</td><td><code>false</code></td><td><code>BackspaceRemovesTone</code></td></tr>
+        <tr><td><code>auto-restore</code></td><td>bool</td><td><code>true</code></td><td><code>AutoRestore</code></td></tr>
+        <tr><td><code>commit-on-reset</code></td><td>bool</td><td><code>true</code></td><td><code>CommitOnReset</code>; preedit dùng <code>IBUS_ENGINE_PREEDIT_COMMIT</code> hoặc <code>CLEAR</code></td></tr>
+        <tr><td><code>word-break-key</code></td><td>string</td><td><code>Control_L</code></td><td><code>WordBreakKey</code></td></tr>
+        <tr><td><code>delete-word-key</code></td><td>string</td><td><code>Control+BackSpace</code></td><td><code>DeleteWordKey</code></td></tr>
+        <tr><td><code>restore-key</code></td><td>string</td><td><code>Escape</code></td><td><code>RestoreKey</code></td></tr>
+        <tr><td><code>toggle-macro-key</code></td><td>string</td><td><code>""</code></td><td><code>ToggleMacroKey</code></td></tr>
+        <tr><td><code>toggle-method-key</code></td><td>string</td><td><code>""</code></td><td><code>ToggleMethodKey</code></td></tr>
+        <tr><td><code>macros-enabled</code></td><td>bool</td><td><code>false</code></td><td><code>MacrosEnabled</code></td></tr>
+        <tr><td><code>case-sensitive</code></td><td>bool</td><td><code>true</code></td><td><code>CaseSensitive</code></td></tr>
+        <tr><td><code>shortcuts</code></td><td><code>a(ss)</code></td><td><code>[]</code></td><td>Danh sách cặp <code>(viết tắt, thay bằng)</code>; UI đánh số chỉ mục khi chuyển đổi</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <h3>Khác biệt so với Fcitx5</h3>
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>Khía cạnh</th><th>Fcitx5</th><th>IBus</th></tr></thead>
+      <tbody>
+        <tr><td>Lưu cấu hình</td><td>File INI <code>~/.config/fcitx5/conf/photon-vnkey.conf</code> đọc/ghi qua Fcitx5 D-Bus <code>Controller1</code></td><td>GSettings schema <code>local.photon.VNKey.IBus</code></td></tr>
+        <tr><td>Chế độ</td><td>Auto, SurroundingText, Backspace, Preedit, cộng thêm Terminal nội bộ và heuristic X11/web</td><td>Auto, SurroundingText/Direct, Backspace, Preedit; không có heuristic X11, Setting, xterm.js</td></tr>
+        <tr><td>Terminal</td><td>Nhận diện theo capability/tên và gửi DEL trong một commit</td><td>Không có mode Terminal riêng; Backspace/Surrounding/Preedit theo cùng bảng mode</td></tr>
+        <tr><td>Gõ tắt</td><td>Bảng <code>Shortcuts</code> + tùy chọn <code>CaseSensitive</code>; chặn macro nhiều dòng trong terminal/webTerminal</td><td>GSettings <code>shortcuts</code>; chặn macro nhiều dòng khi content type là <code>TERMINAL</code></td></tr>
+        <tr><td>Theo ứng dụng</td><td>Có trang <b>Ứng dụng</b> và bảng <code>Applications</code></td><td>Không có</td></tr>
+        <tr><td>Chế độ Vim</td><td>Có (tự nhận diện shell hoặc luôn bật)</td><td>Không có</td></tr>
+        <tr><td>Thời gian chờ mặc định</td><td>20–40 ms tùy frontend; X11 20–25 ms; đo thích nghi 8–120 ms</td><td>40 ms; đo thích nghi 8–120 ms</td></tr>
+        <tr><td>Focus bounce</td><td>150 ms</td><td>200 ms</td></tr>
+        <tr><td>Bảo vệ nội dung nhạy cảm</td><td><code>PasswordOrSensitive</code></td><td>Purpose <code>PASSWORD</code>/<code>PIN</code>, hint <code>PRIVATE</code>/<code>HIDDEN_TEXT</code> (IBus ≥ 1.5.34)</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <div class="callout info">
+    <strong>Ghi chú về Preedit mặc định trong IBus:</strong> schema để <code>direct=true</code>, <code>typing-mode=0</code> (Tự động). Trong <code>beginWord()</code>, Auto chỉ chọn Surrounding khi client công bố <code>IBUS_CAP_SURROUNDING_TEXT</code> và không có vùng chọn; nếu không, từ đang gõ nằm trong Preedit gạch chân. Chọn Preedit trong UI (hoặc tắt direct) đặt <code>direct=false</code>, buộc mọi từ dùng Preedit.
+  </div>
+</section>
+
+<!-- ===================================================================== -->
+<section class="card" id="giao-dien">
+  <h2>6. Giao diện cài đặt</h2>
+  <p><code>settings-gui/main.py</code> là ứng dụng GTK4 + Libadwaita duy nhất, được cài dưới hai tên:</p>
+  <ul>
+    <li><code>fcitx5-photon-vnkey-settings</code> — app id <code>local.photon.VNKey.Settings</code>, đọc/ghi Fcitx5 qua D-Bus.</li>
+    <li><code>ibus-photon-vnkey-settings</code> — app id <code>local.photon.VNKey.IBus.Settings</code>, đọc/ghi GSettings.</li>
+  </ul>
+  <p>Chương trình kiểm tra <code>Path(sys.argv[0]).name == "ibus-photon-vnkey-settings"</code> để đặt cờ <code>IBUS</code>. Nhờ vậy hai bản dùng chung mã nguồn, CSS, sidebar và footer; khác biệt chỉ ở nguồn dữ liệu, trang bị ẩn và cách lưu.</p>
+
+  <h3>Bố cục cửa sổ</h3>
+  <div class="layout-grid table-wrap">
+    <table>
+      <thead><tr><th>Vùng</th><th>Nội dung</th></tr></thead>
+      <tbody>
+        <tr><td>Header</td><td><code>Adw.HeaderBar</code> phẳng, tiêu đề “Cài đặt Photon VNKey”, nút điều khiển cửa sổ của desktop.</td></tr>
+        <tr><td>Sidebar trái</td><td><code>Gtk.ListBox</code> (<code>navigation-sidebar</code>), mỗi dòng có icon 18 px + tên trang. Trang: <b>Chung</b>, <b>Quy tắc</b>, <b>Phím tắt</b>, <b>Gõ tắt</b>, <b>Ứng dụng</b> (ẩn với IBus). Dưới cùng là khối thương hiệu “Photon VNKey” và nhãn backend.</td></tr>
+        <tr><td>Nội dung</td><td><code>Gtk.Stack</code> chứa các <code>Adw.PreferencesPage</code>. Mỗi trang dùng nhóm <code>Adw.PreferencesGroup</code> với <code>Adw.SwitchRow</code>, <code>Adw.ComboRow</code>, <code>Adw.EntryRow</code>, <code>Adw.ActionRow</code>.</td></tr>
+        <tr><td>Footer</td><td>Nút <b>Mặc định</b> bên trái; khoảng giãn; <b>Hủy</b> và <b>Lưu</b> (lớp <code>suggested-action</code>) bên phải.</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <ul>
+    <li>Kích thước mặc định 828×580, sidebar rộng 186 px; CSS đặt bán kính 4–5 px, viền danh sách và màu accent cho icon dòng đang chọn.</li>
+    <li><b>Hủy</b> chỉ đóng cửa sổ, không ghi gì.</li>
+    <li><b>Mặc định</b> đưa các điều khiển và phím tắt về <code>DEFAULTS</code>, hiện toast, nhưng <em>chưa ghi xuống đĩa</em> cho tới khi bấm <b>Lưu</b>; bảng gõ tắt và danh sách ứng dụng được giữ nguyên.</li>
+    <li><b>Lưu</b> trước hết hoàn tất các bản nháp đang nhập trong bảng (nếu thiếu một trường sẽ chọn trang tương ứng và dừng), rồi mới ghi cấu hình.</li>
+  </ul>
+
+  <h3>Các trang và điều khiển</h3>
+  <ul>
+    <li><b>Chung:</b> Kiểu gõ (Telex/VNI), Chế độ gõ (4 lựa chọn), Chế độ Vim (chỉ Fcitx5), nhóm “Xóa &amp; khôi phục” gồm Backspace xóa dấu trước, Tự khôi phục từ tiếng Anh, Giữ chữ Preedit khi bấm chuột. Khi chọn VNI, hai điều khiển <code>WMode</code> và <code>Brackets</code> ở trang Quy tắc tự ẩn.</li>
+    <li><b>Quy tắc:</b> Bỏ dấu tự do, Dấu kiểu mới, W → ư (3 lựa chọn), [ ] → ơ ư.</li>
+    <li><b>Phím tắt:</b> 5 dòng (<code>WordBreakKey</code>, <code>DeleteWordKey</code>, <code>RestoreKey</code>, <code>ToggleMacroKey</code>, <code>ToggleMethodKey</code>). Bấm nút phím tắt hoặc dòng để vào trạng thái ghi (“Nhấn phím…”), sau đó <code>Gtk.EventControllerKey</code> bắt phím ở pha CAPTURE: phím modifier đơn được ghi nhận (kể cả tap), tổ hợp tạo chuỗi như <code>Control+Alt+m</code>. Có nút xóa (tắt phím tắt) và nút hoàn tác về mặc định cho từng dòng. Đổi trang sẽ hủy trạng thái ghi.</li>
+    <li><b>Gõ tắt:</b> công tắc bật gõ tắt và phân biệt hoa thường; form “Viết tắt” / “Thay bằng” với nút Thêm; kiểm tra ký tự viết tắt là chữ cái ASCII 1–64 ký tự, thay bằng không rỗng, trùng khóa thì cập nhật; danh sách có nút xóa từng dòng.</li>
+    <li><b>Ứng dụng:</b> form tên ứng dụng (ví dụ <code>firefox</code>, <code>org.kde.konsole</code>) + combo chế độ; danh sách các quy tắc hiện có. Chỉ Fcitx5.</li>
+  </ul>
+
+  <h3>Đọc / ghi cấu hình</h3>
+  <div class="two-col">
+    <div>
+      <h4>Fcitx5</h4>
+      <ul>
+        <li>Đọc: <code>controller().GetConfig("fcitx://config/addon/photon-vnkey")[0]</code>; nhận dictionary khóa → giá trị chuỗi hoặc dictionary con cho <code>Shortcuts</code>/<code>Applications</code>.</li>
+        <li>Ghi: gom toàn bộ điều khiển, phím tắt, bảng thành dictionary rồi gọi <code>SetConfig()</code> với signature <code>sv</code> (<code>pack()</code> đệ quy đổi mọi giá trị thành chuỗi). Lỗi D-Bus hiện toast “Không lưu được. Kiểm tra Fcitx5.”</li>
+        <li>Thành công thì đóng cửa sổ; engine lưu file INI và cập nhật UI ngay.</li>
+      </ul>
+    </div>
+    <div>
+      <h4>IBus</h4>
+      <ul>
+        <li>Đọc: <code>Gio.Settings.new("local.photon.VNKey.IBus")</code>, ánh xạ tên khóa GSettings ↔ khóa nội bộ qua bảng <code>IBUS_KEYS</code>; nếu <code>direct=false</code> và mode 0 thì hiển thị 3 (Preedit); <code>shortcuts</code> <code>a(ss)</code> được đánh số thành dictionary.</li>
+        <li>Ghi: <code>settings.delay()</code>, ghi từng khóa, <code>direct = (TypingMode != 3)</code>, ghi lại mảng <code>a(ss)</code>; nếu có lỗi thì <code>revert()</code> và toast; cuối cùng <code>apply()</code> + <code>Gio.Settings.sync()</code>.</li>
+        <li>Engine IBus nhận tín hiệu GSettings <code>changed</code> và cập nhật ngay.</li>
+      </ul>
+    </div>
+  </div>
+
+  <h3>Kiểm thử giao diện</h3>
+  <p><code>settings-gui/tests/test_sidebar.py</code> dùng <code>unittest</code> + mock D-Bus/GSettings, kiểm tra: điều hướng sidebar đổi trang, tự hủy ghi phím khi đổi trang, ẩn <code>WMode</code> khi chọn VNI, hoàn tất bản nháp trước khi lưu, giữ bảng khi bấm Mặc định, ẩn trang Ứng dụng/Vim với IBus và gọi đúng API lưu. CTest đăng ký test này khi Python import được <code>dbus</code>, <code>Gtk 4.0</code>, <code>Adw 1</code> và có <code>xvfb-run</code>.</p>
+</section>
+
+<!-- ===================================================================== -->
+<section class="card" id="cau-hinh">
+  <h2>7. Lưu trữ cấu hình</h2>
+  <div class="two-col">
+    <div>
+      <h3>Fcitx5 — INI</h3>
+      <p>Đường dẫn: <code>~/.config/fcitx5/conf/photon-vnkey.conf</code> (theo <code>XDG_CONFIG_HOME</code>). Kiểu cấu hình khai báo bằng macro <code>FCITX_CONFIGURATION</code>; Fcitx5 tự tuần tự hóa/đọc file. Các khóa trùng với bảng tùy chọn ở mục 3; hai bảng <code>Shortcuts</code> và <code>Applications</code> lưu dưới dạng danh sách cặp <code>Key</code>/<code>Value</code>.</p>
+      <p>Khi đọc file, <code>reloadConfig()</code> có các đường di trú cũ:</p>
+      <ul>
+        <li>Không có <code>TypingMode</code> nhưng có <code>Preedit=True</code> → đặt <code>TypingMode=3</code>.</li>
+        <li>Không có <code>RestoreKey</code> nhưng <code>RestoreRaw=False</code> → đặt phím rỗng.</li>
+        <li>Không có <code>DeleteWordKey</code> nhưng <code>CtrlBackspace=False</code> → đặt phím rỗng.</li>
+      </ul>
+      <p>Engine dùng <code>safeSaveAsIni(settings, "conf/photon-vnkey.conf")</code> khi đổi cấu hình từ status menu hoặc qua <code>SetConfig</code>.</p>
+    </div>
+    <div>
+      <h3>IBus — GSettings</h3>
+      <p>Schema <code>local.photon.VNKey.IBus</code>, <code>path=/local/photon/vnkey/ibus/</code>, file nguồn <code>src/ibus/local.photon.VNKey.IBus.gschema.xml</code>. App engine đọc qua <code>g_settings_new()</code>; GUI đọc/ghi cùng schema. Vì là schema riêng, cấu hình IBus và Fcitx5 có thể cùng tồn tại mà không ghi đè nhau.</p>
+      <p>Trong <code>install.sh reset --backend ibus</code>, toàn bộ khóa được sao lưu bằng <code>gsettings list-recursively</code> vào <code>$XDG_STATE_HOME/photon-vnkey/backups/ibus.XXXXXXXX/settings.txt</code> rồi mới <code>gsettings reset-recursively</code>. Với Fcitx5, file cấu hình được sao chép vào cùng thư mục backup, xóa đi và gọi <code>ReloadAddonConfig("photon-vnkey")</code>; nếu gọi D-Bus lỗi thì file cũ được phục hồi.</p>
+    </div>
+  </div>
+</section>
+
+<!-- ===================================================================== -->
+<section class="card" id="tuong-thich">
+  <h2>8. Tương thích ứng dụng &amp; X11/Wayland</h2>
+  <p>Photon ưu tiên đọc khả năng ứng dụng báo (capability flags, surrounding text, frontend, purpose/hints) trước khi dùng tên chương trình. Tên chương trình chỉ được dùng khi thông tin frontend không đủ phân biệt hành vi (ví dụ terminal thiếu capability, XIM/WPS, một số editor web).</p>
+
+  <h3>Xóa lùi qua X11 / XWayland</h3>
+  <p><code>src/x11-backspace.cpp</code> xử lý ba nhóm client đặc biệt:</p>
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>Nhóm</th><th>Nhận diện</th><th>Cách gửi Backspace</th><th>Lý do</th></tr></thead>
+      <tbody>
+        <tr>
+          <td>Wine</td>
+          <td>frontend <code>xim</code>, tên bắt đầu bằng <code>wine</code>; cửa sổ X có WM_CLASS kết thúc <code>.exe</code></td>
+          <td>Trên X11 thuần (không có <code>WAYLAND_DISPLAY</code>): XTEST. Trên XWayland: <code>XSendEvent</code> press/release tới cửa sổ đang focus. Các lần xóa cách nhau 10 ms, chờ 25 ms trước commit.</td>
+          <td>Game Wine có thể chỉ ăn một Backspace mỗi frame; XTEST dưới XWayland có thể hiện hộp thoại xin quyền.</td>
+        </tr>
+        <tr>
+          <td>WordCraft</td>
+          <td>frontend <code>xim</code>, tên <code>wordcraft</code></td>
+          <td>XTest trên X11 thuần, hoặc XSendEvent trên XWayland (cùng cơ chế trên).</td>
+          <td>Client XIM có thể áp dụng phím đã forward sau khi commit, gây xóa ngược chữ.</td>
+        </tr>
+        <tr>
+          <td>WPS</td>
+          <td>frontend <code>ibus</code>, tên <code>wps</code>, <code>wpp</code>, <code>et</code>, <code>wpsoffice</code></td>
+          <td>Luôn gửi sự kiện X11 trực tiếp tới cửa sổ đích (không dùng XTEST).</td>
+          <td>WPS bỏ qua Backspace do Fcitx5/IBus forward và không xóa bằng surrounding deletion.</td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+  <ul>
+    <li><code>focusedTarget()</code> lấy cửa sổ focus hiện tại bằng <code>xcb_get_input_focus</code>, leo cây cha (<code>xcb_query_tree</code>) để đọc <code>WM_CLASS</code> và xác nhận thuộc đúng nhóm client. Chỉ nhận cửa sổ có focus thật; nếu không tìm thấy, engine trở về Preedit nội tuyến.</li>
+    <li>Phím Backspace được lấy từ bảng keycode X11 bằng <code>xcb_key_symbols_get_keycode(XK_BackSpace)</code>.</li>
+    <li>Trước mỗi lần gửi, <code>XTarget::focused()</code> kiểm tra lại cửa sổ đích còn focus; mất focus thì hủy pending.</li>
+    <li>Toàn bộ phần XCB được biên dịch có điều kiện <code>PHOTON_X11</code> (và phát hiện lúc CMake); nếu tắt option hoặc thiếu thư viện, các client này rơi về Preedit.</li>
+  </ul>
+
+  <h3>Các quirk theo nền tảng / editor</h3>
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>Tình huống</th><th>Cơ chế xử lý</th></tr></thead>
+      <tbody>
+        <tr><td>Telegram Qt6 Wayland, Google Docs, Firefox/Brave/Chromium qua cầu ibus/dbus, GNOME Shell</td><td>Backspace được forward trước; chữ thay thế nằm trong <code>pendingCommit</code>; chờ surrounding xác nhận hoặc timer 20–40 ms (đo thích nghi 8–120 ms). Nếu có thêm phím điều khiển, chúng được xếp hàng <code>pendingKeys</code>.</td></tr>
+        <tr><td>Thanh địa chỉ có autocomplete</td><td>Với Firefox và bản phái sinh: xác định vùng chọn autocomplete ở cuối dòng/ô URL; thêm một Backspace khi thay đổi để xóa phần gợi ý; lần Backspace đầu tiên khi vùng chọn còn hoạt động được nhường cho app.</td></tr>
+        <tr><td>Google Docs/Sheets/Slides (contenteditable ẩn)</td><td><code>canvasFallback</code>: khi surrounding rỗng ngay sau commit một ký tự, chuyển từ SurroundingText sang Backspace.</td></tr>
+        <tr><td>xterm.js trong VS Code/trình duyệt trả về surrounding rỗng</td><td>Sau 60 ms quan sát surrounding trống liên tục, bật <code>webTerminal</code> để Auto chuyển sang Preedit và chặn macro nhiều dòng.</td></tr>
+        <tr><td>Chromium contenteditable / Draft.js / Lexical phát Reset &amp; FocusOut thoáng qua</td><td><code>focusBounce</code> giữ trạng thái từ/history trong cửa sổ 150 ms (Fcitx5) hoặc 200 ms (IBus).</td></tr>
+        <tr><td>GNOME Shell Overview</td><td>Commit Space/dấu câu trực tiếp; Backspace dùng <code>deleteSurroundingText</code>; không chuyển raw khi bấm Esc; xóa trạng thái khi Overview đóng nhanh.</td></tr>
+        <tr><td>Terminal VTE / kitty / Konsole / KGX / Ptyxis / Alacritty</td><td>VTE/PTY nhận DEL (<code>0x7f</code>) + chữ trong một commit; Konsole qua dbus dùng Backspace; KGX qua ibus và SDL dùng Preedit; Alacritty không dùng DEL để tránh bracketed paste hiểu nhầm.</td></tr>
+        <tr><td>Ô nhập mật khẩu / nhạy cảm</td><td>Fcitx: <code>PasswordOrSensitive</code>; IBus: purpose <code>PASSWORD</code>/<code>PIN</code>, hint <code>PRIVATE</code>/<code>HIDDEN_TEXT</code>. Mọi trạng thái bị xóa, pending bị hủy, không commit/forward.</td></tr>
+        <tr><td>Lệnh shell bắt đầu bằng <code>/</code></td><td><code>commandLength</code> cho phép ký tự lệnh đi thẳng; Backspace cập nhật cả commandLength và pending; Enter gửi lệnh trước khi kết thúc từ.</td></tr>
+        <tr><td>Từ dài bất thường / gõ liên tục không dấu cách</td><td>Sau 64 phím, engine kết thúc từ hiện tại rồi mở từ mới để giới hạn bộ nhớ và tránh sai lệch.</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <div class="callout warn">
+    <strong>Không forward Backspace cho SDL:</strong> SDL chỉ nhận commit và preedit, không nhận phím đã forward. Engine buộc chế độ Preedit cho các input context có tên bắt đầu bằng <code>SDL</code> (và KGX qua cầu ibus nếu client hỗ trợ preedit).
+  </div>
+</section>
+
+<!-- ===================================================================== -->
+<section class="card" id="build-test">
+  <h2>9. Build, kiểm thử &amp; đóng gói</h2>
+  <h3>Build hệ thống</h3>
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>Tùy chọn CMake</th><th>Mặc định</th><th>Ý nghĩa</th></tr></thead>
+      <tbody>
+        <tr><td><code>PHOTON_FCITX5</code></td><td><code>ON</code></td><td>Build addon <code>libphoton-vnkey.so</code>, engine test và các test X11.</td></tr>
+        <tr><td><code>PHOTON_IBUS</code></td><td><code>OFF</code></td><td>Build <code>ibus-engine-photon-vnkey</code>, schema GSettings, component XML và test IBus.</td></tr>
+        <tr><td><code>PHOTON_X11</code></td><td><code>ON</code></td><td>Bật XCB/XTest cho Wine, WordCraft, WPS; tự bỏ qua nếu không tìm thấy thư viện.</td></tr>
+        <tr><td><code>PHOTON_IBUS_TESTS</code></td><td><code>ON</code></td><td>Khi bật IBus, đăng ký 6 test chạy <code>ibus-daemon</code> cô lập.</td></tr>
+        <tr><td><code>PHOTON_DEV_ROOT</code></td><td><code>CMAKE_INSTALL_PREFIX</code></td><td>Tiền tố nhúng vào đường dẫn icon/settings lúc dev; <code>./dev</code> đặt thành <code>build/stage/usr</code>.</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <ul>
+    <li><b>Rust:</b> CMake gọi <code>cargo build --release --locked --offline --lib --target-dir build/cargo</code> ngay trong <code>bamboo-rs</code>; crate <code>photon-core</code> dùng edition 2024, rust-version 1.88, staticlib + rlib. <code>vendor/</code> chứa toàn bộ dependency, <code>.cargo/config.toml</code> ánh xạ crates-io và <code>bamboo_core</code> git rev <code>c6f9bd7c…</code> sang nguồn vendor.</li>
+    <li><b>C++:</b> addon Fcitx5 đặt C++20; target IBus đặt riêng C++17. Liên kết: <code>Fcitx5::Core</code>, <code>Fcitx5::Config</code>, GLib, <code>libphoton_core.a</code>, <code>dl/pthread/m</code>, và XCB nếu bật.</li>
+    <li><b>Python:</b> CMake kiểm tra import <code>dbus</code>, <code>gi</code> (Gtk 4.0 + Adw 1); nếu đạt và có <code>xvfb-run</code> thì đăng ký test <code>settings-gui</code>.</li>
+    <li><b>Biên dịch IBus:</b> <code>glib-compile-schemas --strict</code> tạo <code>gschemas.compiled</code>; <code>photon-vnkey.xml</code> được cấu hình từ template; target <code>ibus-engine-photon-vnkey</code> phụ thuộc schema.</li>
+  </ul>
+
+<pre><code># Build + test cả hai backend
+cmake -S . -B build -DPHOTON_FCITX5=ON -DPHOTON_IBUS=ON -DPHOTON_X11=ON \
+      -DCMAKE_INSTALL_PREFIX=/usr
+cmake --build build
+ctest --test-dir build --output-on-failure -j4
+
+# Chỉ IBus
+cmake -S . -B build -DPHOTON_FCITX5=OFF -DPHOTON_IBUS=ON -DCMAKE_INSTALL_PREFIX=/usr
+cmake --build build
+ctest --test-dir build --output-on-failure</code></pre>
+
+  <h3>Đường dẫn cài đặt</h3>
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>Sản phẩm</th><th>Đích cài (mặc định <code>/usr</code>)</th></tr></thead>
+      <tbody>
+        <tr><td>Thư viện Fcitx5</td><td><code>${CMAKE_INSTALL_LIBDIR}/fcitx5/libphoton-vnkey.so</code></td></tr>
+        <tr><td>Addon config</td><td><code>share/fcitx5/addon/photon-vnkey.conf</code></td></tr>
+        <tr><td>Input method config</td><td><code>share/fcitx5/inputmethod/photon-vnkey.conf</code></td></tr>
+        <tr><td>Engine IBus</td><td><code>libexec/ibus-engine-photon-vnkey</code></td></tr>
+        <tr><td>IBus component</td><td><code>share/ibus/component/photon-vnkey.xml</code></td></tr>
+        <tr><td>GSettings schema</td><td><code>share/glib-2.0/schemas/local.photon.VNKey.IBus.gschema.xml</code></td></tr>
+        <tr><td>Cài đặt</td><td><code>bin/fcitx5-photon-vnkey-settings</code>, <code>bin/ibus-photon-vnkey-settings</code></td></tr>
+        <tr><td>Desktop entry</td><td><code>share/applications/local.photon.VNKey.Settings.desktop</code>, <code>ibus-setup-photon-vnkey.desktop</code></td></tr>
+        <tr><td>Icon</td><td><code>share/icons/hicolor/scalable/apps/{local.photon.VNKey.Settings,photon-vnkey,ibus-photon-vnkey}.svg</code>; status icon <code>…/status/fcitx-photon-vnkey-gnome.svg</code></td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <h3>Ma trận kiểm thử (14 test khi bật đầy đủ)</h3>
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>Test</th><th>Phạm vi</th><th>Cách chạy</th></tr></thead>
+      <tbody>
+        <tr><td><code>engine</code></td><td>Soạn Telex/VNI, Auto, auto-restore, phím tắt, lịch sử dòng, macro, chế độ gõ, chống mất trạng thái, thời gian chờ thích nghi.</td><td><code>check-engine</code> dựng Fcitx5 <code>Instance</code> trong tiến trình với <code>Field</code> giả lập ô nhập.</td></tr>
+        <tr><td><code>x11-wine</code>, <code>x11-wordcraft</code>, <code>x11-wps</code></td><td>Gửi/xóa phím X11 và XWayland cho từng client, kể cả fallback preedit.</td><td><code>xvfb-run</code> + biến <code>XDG_SESSION_TYPE=x11</code>.</td></tr>
+        <tr><td><code>wayland-wine</code>, <code>wayland-wordcraft</code>, <code>wayland-wps</code></td><td>Cùng ma trận với <code>WAYLAND_DISPLAY</code> và <code>XDG_SESSION_TYPE=wayland</code> để mô phỏng XWayland.</td><td><code>xvfb-run</code> + môi trường giả lập; dùng <code>test/x11-input.h</code>.</td></tr>
+        <tr><td><code>ibus-telex</code>, <code>ibus-vni</code>, <code>ibus-direct</code>, <code>ibus-separator</code>, <code>ibus-async</code>, <code>ibus-features</code></td><td>Engine IBus: preedit, VNI, direct/surrounding, dấu phân cách, cập nhật surrounding bất đồng bộ, macro, history, hotkey, reset, password, capability.</td><td><code>dbus-run-session</code> + <code>HOME</code> tạm + <code>GSETTINGS_BACKEND=keyfile</code> + <code>ibus-daemon</code> riêng + <code>check-ibus</code>.</td></tr>
+        <tr><td><code>settings-gui</code></td><td>Sidebar, trang, bảng nháp, Mặc định, IBus/Fcitx5.</td><td><code>unittest</code> dưới <code>xvfb-run</code>, <code>GDK_BACKEND=x11</code>, <code>GSK_RENDERER=cairo</code>.</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <p class="small">Ngoài CTest, <code>misc/photon-smoke.sh</code> chạy Fcitx5 trong phiên D-Bus và HOME tạm, nạp addon từ <code>build/stage</code> rồi gọi <code>test/settings.py</code> để kiểm tra round-trip cấu hình, reset và backup.</p>
+
+  <h3>Script cài đặt và phát triển</h3>
+  <div class="two-col">
+    <div>
+      <h4><code>install.sh</code></h4>
+      <ul>
+        <li>Chọn backend (<code>--backend fcitx5|ibus</code>, mặc định Fcitx5) và hành động <code>install</code>, <code>update</code>, <code>uninstall</code>, <code>reset</code>, <code>status</code>; không tham số mở menu tương tác.</li>
+        <li>Phát hiện họ distro từ <code>/etc/os-release</code> (Arch/CachyOS/EndeavourOS…, Fedora/RHEL/openSUSE…, Debian/Ubuntu/Mint/Pop…).</li>
+        <li>Tải release JSON từ GitHub API (hoặc tag <code>--version vX.Y.Z</code>), chọn asset khớp tên gói + kiến trúc, bắt buộc có <code>SHA256SUMS</code> và xác minh <code>sha256sum -c</code> trước khi cài bằng <code>pacman</code>/<code>apt-get</code>/<code>dnf</code>/<code>zypper</code>/<code>rpm</code>.</li>
+        <li><code>--source</code>: Fcitx5 giao cho <code>./dev</code>; IBus gọi <code>packaging/ibus/build.sh</code> để đóng gói tại chỗ rồi cài.</li>
+        <li>Sau khi cài Fcitx5, script dùng Python D-Bus thêm <code>photon-vnkey</code> vào nhóm input method đang dùng, khởi động lại Fcitx5 và khôi phục input method hiện tại; IBus chỉ nhắc người dùng thêm nguồn nhập.</li>
+        <li><code>reset</code>/<code>uninstall</code> yêu cầu xác nhận (trừ <code>--yes</code>); uninstall giữ cấu hình cá nhân.</li>
+      </ul>
+    </div>
+    <div>
+      <h4><code>./dev</code> và <code>misc/photon-session.py</code></h4>
+      <ul>
+        <li><code>./dev install|reload|restart|status|uninstall</code> build Fcitx5 với <code>CMAKE_BUILD_TYPE=Debug</code>, đặt <code>PHOTON_DEV_ROOT=build/stage/usr</code>, chạy CTest và smoke test.</li>
+        <li>Tạo symlink vào <code>~/.local/lib/fcitx5/</code>, <code>~/.local/share/</code>, <code>~/.local/bin/</code> trỏ đến stage; ghi danh sách vào <code>~/.local/share/photon-vnkey-dev/links.json</code>. Từ chối ghi đè file không phải symlink do dev tạo.</li>
+        <li>Khởi động lại Fcitx5 qua D-Bus, xác minh tiến trình mới đã mmap đúng <code>libphoton-vnkey.so</code>, đảm bảo <code>photon-vnkey</code> có trong nhóm và khôi phục IM đang dùng.</li>
+        <li><code>./dev --vni|text…</code> chạy example Rust; <code>./dev test</code> chạy <code>cargo test --offline --locked --lib</code>.</li>
+        <li><code>misc/photon-smoke.sh</code> dùng session D-Bus và HOME tạm để không ảnh hưởng profile desktop thật.</li>
+      </ul>
+    </div>
+  </div>
+
+  <h3>Đóng gói &amp; phát hành</h3>
+  <ul>
+    <li><b>Fcitx5:</b> <code>packaging/arch/PKGBUILD</code> (Arch), <code>packaging/rpm/photon-vnkey.spec</code> (RPM), <code>packaging/debian/</code> (debhelper/cmake+ninja). Các spec/PKGBUILD tải source tarball theo tag <code>vX.Y.Z</code>, build CMake và chạy CTest.</li>
+    <li><b>IBus:</b> <code>packaging/ibus/build.sh &lt;arch|deb|rpm&gt; [build-dir] [out-dir]</code> build <code>-DPHOTON_FCITX5=OFF -DPHOTON_IBUS=ON</code>, chạy CTest, stage component <code>ibus</code> và tạo package <code>photon-vnkey-ibus</code> với dependency IBus, GLib, GTK4, Libadwaita, Python GObject/DBus.</li>
+    <li><b>GitHub Actions <code>Release</code>:</b> chạy khi push <code>main</code>, tag <code>v*</code> hoặc thủ công. Job <code>source</code> đóng gói <code>git archive</code> thành <code>photon-vnkey-${ver}.tar.gz</code> (lấy version từ tag hoặc <code>bamboo-rs/Cargo.toml</code>); ba job container Fedora/Arch/Ubuntu build RPM/Arch package/DEB kèm gói IBus; job <code>publish</code> chỉ chạy với tag, tạo <code>SHA256SUMS</code>, đánh dấu prerelease nếu tag có dấu <code>-</code>, và gọi <code>gh release create</code> với ghi chú từ <code>CHANGELOG.md</code>.</li>
+  </ul>
+</section>
+
+<!-- ===================================================================== -->
+<section class="card" id="giay-phep">
+  <h2>10. Giấy phép &amp; giới hạn thiết kế</h2>
+  <h3>Giấy phép và ghi công</h3>
+  <ul>
+    <li>Photon VNKey: <b>GPL-3.0-or-later</b> (xem <code>LICENSE</code>, <code>LICENSES/GPL-3.0-or-later.txt</code>); <code>NOTICE</code> giữ ghi công upstream theo GPL-3.0 §7(b): Ngó Sen, Bamboo Core.</li>
+    <li><code>bamboo_core</code> (vendor): <b>MIT</b> (Luong Thanh Lam, nguien); <code>bamboo-rs/</code> FFI: <b>LGPL-2.1-or-later</b>.</li>
+    <li>Dự án phát triển từ và lấy cảm hứng từ Ngó Sen; không nhận patch từ fcitx5-lotus và không phụ thuộc mã nguồn fcitx5-lotus.</li>
+  </ul>
+
+  <h3>Ràng buộc và giới hạn có chủ đích</h3>
+  <ul>
+    <li><b>Không học từ, không gợi ý, không gọi mạng:</b> lõi soạn thuần túy tất định; không có từ điển học, không telemetry. Chỉ nhận diện tiếng Anh bằng quy tắc <code>AUTO_RESTORE</code> của Bamboo.</li>
+    <li><b>Một từ tối đa 64 phím:</b> vượt quá sẽ chốt từ hiện tại; tránh trạng thái tăng vô hạn và giữ bộ đệm cố định 256 byte.</li>
+    <li><b>Phím không phải ASCII/không được bộ soạn chấp nhận</b> sẽ chốt từ và đi thẳng tới ứng dụng; Photon không chuyển đổi chữ có sẵn dấu hoặc ký tự ngoài bảng Telex/VNI.</li>
+    <li><b>Tương thích ứng dụng dựa trên hành vi báo được:</b> capability, frontend, surrounding text, content type/purpose được ưu tiên; tên chương trình chỉ là phương án cuối khi không có tín hiệu phân biệt. Vì vậy một số quirk X11/XWayland/web chỉ kích hoạt cho các frontend đã biết.</li>
+    <li><b>Phụ thuộc nền tảng:</b> phần X11 cần XCB + XTest và biến môi trường <code>DISPLAY</code>; trên Wayland thuần, cơ chế xóa dùng API input method của framework (text-input/IBus/Fcitx5). XWayland có thể yêu cầu quyền đối với XTEST nên Photon tránh XTEST ở đó.</li>
+    <li><b>Hai bộ cấu hình riêng:</b> Fcitx5 dùng file INI, IBus dùng GSettings; chúng không tự đồng bộ với nhau. Cài cả hai gói được nhưng mỗi phiên desktop chỉ nên chạy một framework quản lý bàn phím.</li>
+    <li><b>Giao diện cài đặt không tự lưu ngay:</b> thay đổi trong form chỉ có hiệu lực sau khi bấm <b>Lưu</b>; <b>Hủy</b> bỏ mọi chỉnh sửa chưa lưu.</li>
+  </ul>
+
+  <div class="callout ok">
+    <strong>Tóm tắt một câu:</strong> Phím đi vào engine C++ của Fcitx5 hoặc IBus → được lọc theo chế độ/bảo mật/phím tắt → chuỗi phím thô được gửi cho Rust <code>pv_compose()</code> để soạn Unicode xác định → engine cập nhật ô nhập theo SurroundingText, Backspace có hàng đợi thích nghi, DEL cho terminal hoặc Preedit gạch chân → cấu hình lưu trong INI/Gsettings và được quản lý bởi một giao diện GTK4 dùng chung.
+  </div>
+</section>
+
+<footer>
+  Photon VNKey 1.7.0 · Tài liệu kỹ thuật nội bộ · Đường dẫn tệp tính từ thư mục gốc repository.
+</footer>
+
+</div>
+</body>
+</html>

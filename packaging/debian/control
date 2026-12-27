@@ -11,6 +11,9 @@ Build-Depends:
  libfcitx5core-dev (>= 5.1),
  libfcitx5config-dev (>= 5.1),
  libfcitx5utils-dev (>= 5.1),
+ libxcb1-dev,
+ libxcb-xtest0-dev,
+ libxcb-keysyms1-dev,
  libglib2.0-dev
 Standards-Version: 4.6.2
 Rules-Requires-Root: no

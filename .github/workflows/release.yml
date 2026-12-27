@@ -56,7 +56,7 @@ jobs:
           dnf install -y --setopt=install_weak_deps=False \
             --setopt=ip_resolve=4 --setopt=timeout=15 --setopt=retries=3 \
             rpm-build cmake ninja-build gcc-c++ pkgconf-pkg-config \
-            fcitx5-devel glib2-devel rust cargo ibus ibus-devel dbus-daemon
+            fcitx5-devel libxcb-devel xcb-util-keysyms-devel glib2-devel rust cargo ibus ibus-devel dbus-daemon
       - name: Build RPM
         run: |
           set -euo pipefail
@@ -88,7 +88,7 @@ jobs:
       - name: Install build dependencies
         run: |
           pacman -Syu --noconfirm --needed \
-            base-devel cmake ninja pkgconf fcitx5 glib2 rust ibus dbus
+            base-devel cmake ninja pkgconf fcitx5 libxcb xcb-util-keysyms glib2 rust ibus dbus
       - name: Build Arch package (.pkg.tar.zst)
         run: |
           set -euo pipefail
@@ -122,7 +122,7 @@ jobs:
           sudo apt-get install -y --no-install-recommends \
             build-essential debhelper dpkg-dev fakeroot cmake ninja-build pkg-config \
             libfcitx5core-dev libfcitx5config-dev libfcitx5utils-dev \
-            libglib2.0-dev libibus-1.0-dev ibus dbus-daemon
+            libxcb1-dev libxcb-xtest0-dev libxcb-keysyms1-dev xvfb xauth libglib2.0-dev libibus-1.0-dev ibus dbus-daemon
       - name: Ensure Rust >= 1.88
         run: |
           set -euo pipefail

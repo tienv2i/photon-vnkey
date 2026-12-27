@@ -164,6 +164,7 @@ namespace {
         GVariantBuilder builder;
         g_variant_builder_init(&builder, G_VARIANT_TYPE("a(ss)"));
         g_variant_builder_add(&builder, "(ss)", "ko", "không");
+        g_variant_builder_add(&builder, "(ss)", "zz", "first\nsecond");
         g_settings_set_value(settings, "shortcuts", g_variant_builder_end(&builder));
         g_settings_set_boolean(settings, "macros-enabled", TRUE);
         g_settings_sync();
@@ -172,6 +173,17 @@ namespace {
         type(context, "ko");
         key(context, IBUS_KEY_space);
         check(deleted == 1 && committed == "kohông ", "macro expansion in direct mode");
+        committed.clear();
+        deleted = 0;
+
+        ibus_input_context_set_content_type(context, IBUS_INPUT_PURPOSE_TERMINAL, 0);
+        drain();
+        report(context, "", 0, 0);
+        type(context, "zz");
+        key(context, IBUS_KEY_space);
+        check(!deleted && committed.find("first") == std::string::npos, "terminal skips multiline macros");
+        ibus_input_context_set_content_type(context, IBUS_INPUT_PURPOSE_FREE_FORM, 0);
+        drain();
         committed.clear();
         deleted = 0;
 
@@ -226,6 +238,24 @@ namespace {
         type(context, "aw");
         drain(80000);
         check(forwardedBs == 1 && committed == "aă", "explicit Backspace mode");
+        key(context, IBUS_KEY_space);
+        committed.clear();
+        type(context, "a");
+        report(context, "abc a", 5, 5);
+        check(ibus_input_context_process_key_event(context, IBUS_KEY_w, 0, 0), "replace a reported vowel");
+        report(context, "abc ", 4, 4);
+        check(committed == "aă", "confirmed IBus deletion releases commit before timeout");
+        key(context, IBUS_KEY_space);
+        committed.clear();
+        type(context, "a");
+        check(ibus_input_context_process_key_event(context, IBUS_KEY_w, 0, 0), "start deferred replacement");
+        ibus_input_context_set_content_type(context, IBUS_INPUT_PURPOSE_PASSWORD, 0);
+        drain(80000);
+        check(committed == "a", "pending replacement cancelled on password transition");
+        ibus_input_context_set_content_type(context, IBUS_INPUT_PURPOSE_FREE_FORM, 0);
+        drain();
+        type(context, "s");
+        check(committed == "as", "leaving private input starts a new word");
     }
 }
 
